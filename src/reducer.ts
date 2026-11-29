@@ -156,7 +156,8 @@ export function createGame(roster: Player[], input: NewGame, t: number): Game {
     opponent: input.opponent.trim(),
     date: input.date,
     homeAway: input.homeAway,
-    youtubeUrl: input.youtubeUrl.trim(),
+    youtubeUrl: input.scoring === 'live' ? '' : input.youtubeUrl.trim(),
+    scoring: input.scoring === 'live' ? 'live' : 'film',
     status: 'live',
     createdAt,
     updatedAt: createdAt,
@@ -415,6 +416,234 @@ export function switchGoalie(game: Game, roster: Player[], goalieId: string | nu
     meta: { previousGoalieId: game.goalieId, nextGoalieId: goalieId },
   });
   return append({ ...next, goalieId, lastGoalieId: goalieId ?? next.lastGoalieId }, event, t);
+}
+
+type GoalieDrop = { period: number; goalieId: string | null; ms: number; eventIndex: number | null };
+
+function periodLen(game: Game, period: number) {
+  if (period >= 4) return game.otLengthMs;
+  return game.periodLengthsMs[Math.min(2, Math.max(0, period - 1))] ?? 0;
+}
+
+/** Time the clock actually ran, split by the goalie who was in and the period it happened in. */
+function collectGoalieDrops(game: Game): GoalieDrop[] {
+  const drops: GoalieDrop[] = [];
+  let period = 1;
+  let remaining = periodLen(game, 1);
+  let goalie = game.starterGoalieId;
+  const note = (toRemaining: number, toPeriod: number, eventIndex: number | null) => {
+    if (toPeriod === period && remaining > toRemaining) {
+      drops.push({ period, goalieId: goalie, ms: remaining - toRemaining, eventIndex });
+    }
+    period = toPeriod;
+    remaining = toRemaining;
+  };
+  game.events.forEach((event, index) => {
+    if (event.type === 'CLOCK') {
+      const prev = event.meta.previousRemainingMs;
+      if (prev != null) note(prev, event.period, index);
+      period = event.period;
+      remaining = event.clockMs;
+      return;
+    }
+    if (event.type === 'PERIOD') {
+      const prevPeriod = event.meta.previousPeriod ?? period;
+      const prevRemaining = event.meta.previousRemainingMs;
+      if (prevRemaining != null) note(prevRemaining, prevPeriod, index);
+      period = event.period;
+      remaining = event.clockMs;
+      return;
+    }
+    note(event.clockMs, event.period, index);
+    if (event.type === 'GOALIE') goalie = event.meta.nextGoalieId ?? null;
+  });
+  if (game.clock.period === period && remaining > game.clock.remainingMs && goalie) {
+    drops.push({ period, goalieId: goalie, ms: remaining - game.clock.remainingMs, eventIndex: null });
+  }
+  return drops;
+}
+
+function scaleGoalieDrops(drops: GoalieDrop[], goalieMs: Record<string, number>, fallbackPeriod: number): GoalieDrop[] {
+  const grouped = new Map<string, GoalieDrop[]>();
+  for (const drop of drops) {
+    if (!drop.goalieId || drop.ms <= 0) continue;
+    const list = grouped.get(drop.goalieId) ?? [];
+    list.push(drop);
+    grouped.set(drop.goalieId, list);
+  }
+  const scaled: GoalieDrop[] = [];
+  for (const [id, actual] of Object.entries(goalieMs)) {
+    if (actual <= 0) continue;
+    const parts = grouped.get(id) ?? [];
+    const face = parts.reduce((sum, drop) => sum + drop.ms, 0);
+    if (face <= 0) {
+      scaled.push({ period: fallbackPeriod, goalieId: id, ms: actual, eventIndex: null });
+      continue;
+    }
+    let used = 0;
+    parts.forEach((drop, index) => {
+      const ms = index === parts.length - 1 ? actual - used : Math.min(actual - used, Math.round((drop.ms * actual) / face));
+      used += ms;
+      if (ms > 0) scaled.push({ ...drop, ms });
+    });
+  }
+  return scaled;
+}
+
+export function goaliePeriodShares(game: Game) {
+  const credits = new Map<number, Map<string, number>>();
+  for (const drop of scaleGoalieDrops(collectGoalieDrops(game), game.goalieMs, game.clock.period)) {
+    const bucket = credits.get(drop.period) ?? new Map<string, number>();
+    const key = drop.goalieId ?? '';
+    bucket.set(key, (bucket.get(key) || 0) + drop.ms);
+    credits.set(drop.period, bucket);
+  }
+  const maxPeriod = Math.max(game.clock.period, ...game.events.map((event) => event.period), 1);
+  const rows: { period: number; minutes: { goalieId: string | null; ms: number }[] }[] = [];
+  for (let period = 1; period <= maxPeriod; period += 1) {
+    const bucket = credits.get(period) ?? new Map<string, number>();
+    rows.push({
+      period,
+      minutes: [...bucket.entries()]
+        .filter(([, ms]) => ms > 0)
+        .map(([key, ms]) => ({ goalieId: key || null, ms })),
+    });
+  }
+  return rows;
+}
+
+function enteringGoalies(game: Game) {
+  const starts = new Map<number, string | null>([[1, game.starterGoalieId]]);
+  let goalie = game.starterGoalieId;
+  let period = 1;
+  for (const event of game.events) {
+    if (event.period !== period) {
+      if (!starts.has(event.period)) starts.set(event.period, goalie);
+      period = event.period;
+    }
+    if (event.type === 'GOALIE') goalie = event.meta.nextGoalieId ?? null;
+  }
+  if (!starts.has(game.clock.period)) starts.set(game.clock.period, goalie);
+  return starts;
+}
+
+function emptyNetDetail(detail: string, emptyNet: boolean) {
+  const stripped = detail.replace(' · empty net', '');
+  if (!emptyNet) return stripped;
+  if (stripped.includes(' · minor ended')) return stripped.replace(' · minor ended', ' · empty net · minor ended');
+  return `${stripped} · empty net`;
+}
+
+function recordedEmptyNet(event: GameEvent) {
+  if (event.type === 'OPP_SHOT') return !event.meta.goalieId;
+  if (event.type === 'OPP_GOAL' || event.type === 'OPP_PENALTY_SHOT') return Boolean(event.meta.emptyNet) || !event.meta.goalieId;
+  return false;
+}
+
+function rewriteGoalieEvent(event: GameEvent, goalieId: string | null, name: string | null): GameEvent {
+  if (event.type === 'OPP_SHOT') {
+    return {
+      ...event,
+      detail: name ? `Save — ${name}` : 'Opp shot — empty net',
+      meta: { ...event.meta, goalieId },
+    };
+  }
+  if (event.type === 'OPP_GOAL') {
+    const emptyNet = !goalieId;
+    return {
+      ...event,
+      detail: emptyNetDetail(event.detail, emptyNet),
+      meta: { ...event.meta, goalieId: emptyNet ? null : goalieId, emptyNet },
+    };
+  }
+  if (event.type === 'OPP_PENALTY_SHOT') {
+    const result = event.meta.result;
+    const resultLabel = result === 'goal' ? 'Goal' : result === 'save' ? 'Save' : 'Miss';
+    const goalieText = result === 'save' && name ? ` — ${name}` : '';
+    return {
+      ...event,
+      detail: `Opp penalty shot — ${resultLabel}${goalieText}`,
+      meta: { ...event.meta, goalieId, emptyNet: !goalieId },
+    };
+  }
+  if (event.type === 'GOAL') {
+    return { ...event, meta: { ...event.meta, goalieId } };
+  }
+  return event;
+}
+
+export function reassignGoalie(game: Game, roster: Player[], goalieId: string | null, periods: number[], t: number): Game {
+  const selected = new Set(periods.filter((period) => period >= 1));
+  if (!selected.size) return game;
+  const frozen = game.clock.running ? freeze(game, t, true) : game;
+  const name = goalieId ? playerName(findPlayer(roster, frozen, goalieId)) : null;
+  const drops = scaleGoalieDrops(collectGoalieDrops(frozen), frozen.goalieMs, frozen.clock.period);
+  const runningMs: Record<string, number> = {};
+  const atEvent = new Map<number, Record<string, number>>();
+  for (const drop of drops) {
+    const receiver = selected.has(drop.period) ? goalieId : drop.goalieId;
+    if (receiver && drop.ms > 0) runningMs[receiver] = (runningMs[receiver] || 0) + drop.ms;
+    if (drop.eventIndex != null) atEvent.set(drop.eventIndex, { ...runningMs });
+  }
+  const starts = enteringGoalies(frozen);
+  const starterGoalieId = selected.has(1) ? goalieId : frozen.starterGoalieId;
+  let running = starterGoalieId;
+  const events: GameEvent[] = [];
+  const seen = new Set<number>();
+  let lastMs: Record<string, number> = {};
+  const openPeriod = (period: number, at: string) => {
+    const desired = selected.has(period) ? goalieId : (starts.get(period) ?? running);
+    if (period !== 1 && desired !== running) {
+      events.push({
+        id: uid('e'),
+        type: 'GOALIE',
+        period,
+        clockMs: periodLen(frozen, period),
+        at,
+        videoSeconds: null,
+        detail: desired ? `Goalie — ${playerName(findPlayer(roster, frozen, desired))}` : 'Empty net',
+        meta: { previousGoalieId: running, nextGoalieId: desired },
+      });
+      running = desired;
+    } else {
+      running = desired;
+    }
+  };
+  frozen.events.forEach((event, index) => {
+    if (!seen.has(event.period)) {
+      seen.add(event.period);
+      openPeriod(event.period, event.at);
+    }
+    if (atEvent.has(index)) lastMs = atEvent.get(index)!;
+    if (selected.has(event.period) && event.type === 'GOALIE') return;
+    const keepEmpty = Boolean(goalieId) && recordedEmptyNet(event);
+    let next = selected.has(event.period) && !keepEmpty ? rewriteGoalieEvent(event, goalieId, name) : event;
+    if (!selected.has(event.period) && event.type === 'GOALIE') running = event.meta.nextGoalieId ?? null;
+    if (next.meta.board) {
+      next = {
+        ...next,
+        meta: { ...next.meta, board: { ...next.meta.board, goalieId: running, goalieMs: { ...lastMs } } },
+      };
+    }
+    events.push(next);
+  });
+  if (!seen.has(frozen.clock.period)) openPeriod(frozen.clock.period, new Date(t).toISOString());
+  const dressedIds =
+    goalieId && !frozen.dressedIds.includes(goalieId) ? [...frozen.dressedIds, goalieId] : frozen.dressedIds;
+  return touch(
+    {
+      ...frozen,
+      dressedIds,
+      events,
+      starterGoalieId,
+      goalieId: running,
+      lastGoalieId: running ?? frozen.lastGoalieId,
+      goalieMs: runningMs,
+    },
+    t,
+    roster,
+    [goalieId],
+  );
 }
 
 export function setClock(game: Game, remainingMs: number, t: number): Game {

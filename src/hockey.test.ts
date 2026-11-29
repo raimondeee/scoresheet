@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { shouldArchiveScorebook } from './backup.ts';
+import { normalize, parseScorebook } from './storage.ts';
 import { cleanDigits, eventTone, filmHref, formatClock, gameElapsedMs, manpower, plusMinusFor, readPenaltyRemaining, readRemaining, situation, videoSecondsFromAnchor, youtubeTimestamps } from './hockey.ts';
 import { buildBox } from './stats.ts';
 import {
@@ -22,6 +23,7 @@ import {
   nextPeriod,
   removeEvent,
   renameGame,
+  reassignGoalie,
   returnToEvent,
   setClock,
   setDressed,
@@ -443,6 +445,74 @@ test('a goalie change keeps the clock running and a dressed-list save records an
   assert.equal(dressed.goalieId, null);
   assert.equal(dressed.starterGoalieId, 'g');
   assert.equal(dressed.events.at(-1)?.detail, 'Empty net');
+});
+
+test('correcting a goalie moves minutes, saves, and goals for the chosen periods', () => {
+  const withMahan: Player[] = [...roster, { id: 'g2', number: '17', first: 'Christopher', last: 'Mahan', position: 'G' }];
+  let game = startClock(fresh(), 1_000);
+  game = addOppShot(game, roster, 61_000);
+  game = nextPeriod(game, 121_000);
+  game = startClock(game, 121_000);
+  game = addOppShot(game, withMahan, 151_000);
+  game = reassignGoalie(game, withMahan, 'g2', [1], 151_000);
+  assert.equal(game.clock.running, true);
+  assert.equal(game.starterGoalieId, 'g2');
+  assert.equal(game.goalieId, 'g');
+  assert.equal(game.goalieMs.g2, 120_000);
+  assert.equal(game.goalieMs.g, 30_000);
+  assert.equal(game.events.find((event) => event.type === 'OPP_SHOT' && event.period === 1)?.detail, 'Save — #17 Christopher Mahan');
+  assert.equal(game.events.find((event) => event.type === 'OPP_SHOT' && event.period === 2)?.detail, 'Save — #1 Emmett Sawchuk');
+  const back = returnToEvent(game, game.events.find((event) => event.type === 'OPP_SHOT' && event.period === 1)!.id, 200_000);
+  assert.equal(back.goalieId, 'g2');
+  assert.equal(back.goalieMs.g2, 60_000);
+
+  game = reassignGoalie(game, withMahan, 'g2', [1, 2], 151_000);
+  assert.equal(game.goalieId, 'g2');
+  assert.equal(game.goalieMs.g, undefined);
+  assert.equal(game.goalieMs.g2, 150_000);
+  const box = buildBox(game, withMahan, 151_000);
+  assert.equal(box.goalies.find((line) => line.id === 'g2')?.sv, 2);
+  assert.equal(box.goalies.find((line) => line.id === 'g')?.sv ?? 0, 0);
+
+  game = reassignGoalie(game, withMahan, null, [1], 151_000);
+  assert.equal(game.events.find((event) => event.type === 'OPP_SHOT' && event.period === 1)?.detail, 'Opp shot — empty net');
+  assert.equal(game.goalieMs.g2, 30_000);
+  assert.equal(game.events.find((event) => event.type === 'OPP_SHOT' && event.period === 2)?.meta.goalieId, 'g2');
+});
+
+test('live scoring is chosen at setup and older games stay on film', () => {
+  const live = createGame(
+    roster,
+    {
+      opponent: 'Comox Valley Bears',
+      date: '2026-10-10',
+      homeAway: 'away',
+      youtubeUrl: 'https://youtu.be/abc',
+      periodLengthsMs: [900_000, 900_000, 900_000],
+      otLengthMs: 300_000,
+      penaltyLengthsMs: { minor: 120_000, major: 240_000, misconduct: 600_000 },
+      goalieId: 'g',
+      dressedIds: ['g'],
+      scoring: 'live',
+    },
+    0,
+  );
+  assert.equal(live.scoring, 'live');
+  assert.equal(live.youtubeUrl, '');
+  assert.equal(fresh().scoring, 'film');
+  const book = normalize({
+    version: 1,
+    teamName: 'Winterhawks',
+    roster: [],
+    games: [
+      { id: 'old', opponent: 'Bears' },
+      { id: 'new', opponent: 'Bears', scoring: 'live' },
+    ],
+  });
+  assert.equal(book?.games[0].scoring, 'film');
+  assert.equal(book?.games[1].scoring, 'live');
+  assert.equal(parseScorebook('nope'), null);
+  assert.equal(parseScorebook(JSON.stringify(book))?.games.length, 2);
 });
 
 test('a time field can be cleared without keeping a leading zero', () => {

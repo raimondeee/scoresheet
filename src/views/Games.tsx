@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { BoxScore } from '../components/BoxScore.tsx';
+import { GoalieWindow } from '../components/GoalieWindow.tsx';
 import { EventEditModal } from '../components/EventEdit.tsx';
 import { EventFilter, matchesEventFilter, type EventFilterValue } from '../components/EventFilter.tsx';
 import { Modal } from '../components/Modal.tsx';
@@ -96,6 +97,7 @@ export function GameDetail() {
   const [eventId, setEventId] = useState<string | null>(null);
   const [eventFilter, setEventFilter] = useState<EventFilterValue>('all');
   const [editingName, setEditingName] = useState(false);
+  const [editingGoalie, setEditingGoalie] = useState(false);
   if (!game) {
     return (
       <div className="page">
@@ -123,6 +125,9 @@ export function GameDetail() {
         </button>
         <button type="button" className="btn btn-ghost" onClick={() => setEditingName(true)}>
           Edit name
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={() => setEditingGoalie(true)}>
+          Goalie
         </button>
         {game.status === 'live' ? (
           <button type="button" className="btn btn-danger" onClick={() => setConfirm(true)}>
@@ -176,6 +181,21 @@ export function GameDetail() {
         />
       ) : null}
       {editingName ? <GameNameEditor game={game} onClose={() => setEditingName(false)} /> : null}
+      {editingGoalie ? (
+        <GoalieWindow
+          game={game}
+          roster={app.state.roster}
+          onClose={() => setEditingGoalie(false)}
+          onSwitch={(goalieId) => {
+            app.changeGoalie(game.id, goalieId, game.videoSeconds);
+            setEditingGoalie(false);
+          }}
+          onCorrect={(goalieId, periods) => {
+            app.correctGoalie(game.id, goalieId, periods);
+            setEditingGoalie(false);
+          }}
+        />
+      ) : null}
       {confirm ? (
         <div className="modal-back" onMouseDown={() => setConfirm(false)}>
           <div className="modal" role="dialog" aria-label="Finalize game" onMouseDown={(event) => event.stopPropagation()}>

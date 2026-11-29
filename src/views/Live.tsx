@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BoxScore } from '../components/BoxScore.tsx';
+import { GoalieWindow } from '../components/GoalieWindow.tsx';
 import { TimeNumber } from '../components/TimeNumber.tsx';
 import { EventEditModal } from '../components/EventEdit.tsx';
 import { FilmPlayer, type FilmPlayerHandle } from '../components/FilmPlayer.tsx';
@@ -224,6 +225,7 @@ export function Live() {
   }
 
   const filmId = youtubeId(game.youtubeUrl);
+  const liveMode = game.scoring === 'live';
   const now = Date.now() + tick * 0;
   const sit = situation(game.penalties, game.clock, now);
   const remaining = readRemaining(game.clock, now);
@@ -317,7 +319,7 @@ export function Live() {
 
   return (
     <div className={`page live-page${showFilm ? ' with-film' : ''}`}>
-      <section className={showFilm ? 'film-stage' : 'card film-dock'}>
+      {liveMode ? null : <section className={showFilm ? 'film-stage' : 'card film-dock'}>
         <div className="spread">
           <h2>Film</h2>
           <button type="button" className={showFilm ? 'btn btn-green' : 'btn btn-ghost'} onClick={() => setShowFilm((on) => !on)}>
@@ -358,13 +360,13 @@ export function Live() {
         ) : (
           <p className="muted">Watch the uploaded film on this page. Each tag saves the moment you tap it.</p>
         )}
-      </section>
+      </section>}
 
       <div className="live-sheet">
       <div className="live-head">
         <div>
           <p className="kicker">
-            {game.homeAway === 'home' ? 'Home' : 'Away'} · {formatDateSafe(game.date)}
+            {liveMode ? 'Live' : 'Film'} · {game.homeAway === 'home' ? 'Home' : 'Away'} · {formatDateSafe(game.date)}
           </p>
           <h1>{game.opponent}</h1>
         </div>
@@ -396,7 +398,7 @@ export function Live() {
               else {
                 setFilmPauseAt(null);
                 app.start(game.id);
-                if (showFilm && filmId) playerRef.current?.play();
+                if (!liveMode && showFilm && filmId) playerRef.current?.play();
               }
             }}
           >
@@ -421,7 +423,7 @@ export function Live() {
               {game.clock.period === 3 ? 'Overtime' : game.clock.period === 4 ? 'In overtime' : 'Next period'}
             </button>
           </div>
-          <label className="yt-line">
+          {liveMode ? null : <label className="yt-line">
             <span>YouTube</span>
             <input
               value={videoText}
@@ -433,7 +435,7 @@ export function Live() {
                 if (!showFilm) app.stampVideo(game.id, videoNow());
               }}
             />
-          </label>
+          </label>}
         </div>
         <div className="score-side opp">
           <span>Opp</span>
@@ -768,11 +770,15 @@ export function Live() {
 
       {wizard?.type === 'goalie' ? (
         <GoalieWindow
-          roster={[...roster].sort(byNumber)}
-          goalieId={game.goalieId}
+          game={game}
+          roster={roster}
           onClose={close}
-          onSave={(goalieId) => {
+          onSwitch={(goalieId) => {
             app.changeGoalie(game.id, goalieId, videoNow());
+            close();
+          }}
+          onCorrect={(goalieId, periods) => {
+            app.correctGoalie(game.id, goalieId, periods);
             close();
           }}
         />
@@ -1376,42 +1382,6 @@ function ClockWindow({ remainingMs, onClose, onSave }: { remainingMs: number; on
       <button type="button" className="btn btn-green" onClick={() => onSave((minutes * 60 + Math.min(59, seconds)) * 1000)}>
         Set to {minutes}:{String(Math.min(59, Math.max(0, seconds))).padStart(2, '0')}
       </button>
-    </Modal>
-  );
-}
-
-function GoalieWindow({
-  roster,
-  goalieId,
-  onClose,
-  onSave,
-}: {
-  roster: Player[];
-  goalieId: string | null;
-  onClose: () => void;
-  onSave: (goalieId: string | null) => void;
-}) {
-  const goalies = roster.filter((player) => player.position === 'G');
-  return (
-    <Modal title="Goalie" subtitle="The clock keeps running. Minutes already played stay with the goalie who was in." onClose={onClose}>
-      <div className="picks">
-        <button type="button" className={goalieId ? 'pick' : 'pick on'} onClick={() => onSave(null)}>
-          <b>—</b>
-          <span>Empty net</span>
-        </button>
-        {goalies.map((player) => (
-          <button
-            type="button"
-            key={player.id}
-            className={goalieId === player.id ? 'pick goalie on' : 'pick goalie'}
-            onClick={() => onSave(player.id)}
-          >
-            <b>#{player.number}</b>
-            <span>{player.last}</span>
-            <small>{player.first}</small>
-          </button>
-        ))}
-      </div>
     </Modal>
   );
 }

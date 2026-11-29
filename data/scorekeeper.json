@@ -795,7 +795,8 @@
           "type": "SHOT"
         }
       ],
-      "videoSeconds": null
+      "videoSeconds": null,
+      "scoring": "film"
     },
     {
       "id": "GPDX12UA1-1794808981148-ZLD9",
@@ -1626,7 +1627,8 @@
           "type": "SHOT"
         }
       ],
-      "videoSeconds": 744
+      "videoSeconds": 744,
+      "scoring": "film"
     },
     {
       "id": "GPDX12UA1-1791651789505-IDTW",
@@ -2467,7 +2469,8 @@
           "type": "SHOT"
         }
       ],
-      "videoSeconds": null
+      "videoSeconds": null,
+      "scoring": "film"
     },
     {
       "id": "GPDX12UA1-1789878328191-JGOW",
@@ -3256,7 +3259,8 @@
           "type": "OPP_SHOT"
         }
       ],
-      "videoSeconds": null
+      "videoSeconds": null,
+      "scoring": "film"
     },
     {
       "id": "GPDX12UA1-1791524501040-DLRZ",
@@ -4184,7 +4188,8 @@
           "type": "OPP_SHOT"
         }
       ],
-      "videoSeconds": null
+      "videoSeconds": null,
+      "scoring": "film"
     },
     {
       "id": "GPDX12UA1-1791157313860-LUAW",
@@ -5293,7 +5298,8 @@
           "type": "OPP_PENALTY"
         }
       ],
-      "videoSeconds": null
+      "videoSeconds": null,
+      "scoring": "film"
     },
     {
       "id": "GPDX12UA1-1789615897222-RF1P",
@@ -6120,7 +6126,8 @@
           "type": "OPP_SHOT"
         }
       ],
-      "videoSeconds": null
+      "videoSeconds": null,
+      "scoring": "film"
     },
     {
       "id": "GPDX12UA1-1789439712502-0PIC",
@@ -7105,7 +7112,8 @@
           "type": "SHOT"
         }
       ],
-      "videoSeconds": null
+      "videoSeconds": null,
+      "scoring": "film"
     },
     {
       "id": "GPDX12UA1-1789352693790-LBS7",
@@ -7896,7 +7904,8 @@
           "type": "SHOT"
         }
       ],
-      "videoSeconds": null
+      "videoSeconds": null,
+      "scoring": "film"
     },
     {
       "id": "GPDX12UA1-1789190568103-QX4Z",
@@ -9023,7 +9032,8 @@
           "type": "GOAL"
         }
       ],
-      "videoSeconds": 1164
+      "videoSeconds": 1164,
+      "scoring": "film"
     }
   ]
 }

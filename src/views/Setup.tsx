@@ -59,6 +59,7 @@ export function Setup() {
   const [opponent, setOpponent] = useState('');
   const [date, setDate] = useState(today);
   const [homeAway, setHomeAway] = useState<'home' | 'away'>('home');
+  const [scoring, setScoring] = useState<'film' | 'live'>('film');
   const [youtubeUrl, setYoutubeUrl] = useState('');
   const [periods, setPeriods] = useState<[number, number, number]>([900000, 900000, 900000]);
   const [ot, setOt] = useState(300000);
@@ -98,6 +99,7 @@ export function Setup() {
       homeAway,
       youtubeUrl,
       periodLengthsMs: periods,
+      scoring,
       otLengthMs: ot || 300000,
       penaltyLengthsMs: { minor, major, misconduct },
       goalieId: goalieId || null,
@@ -111,9 +113,23 @@ export function Setup() {
       <div className="page-head">
         <p className="kicker">New game</p>
         <h1>Game setup</h1>
-        <p className="lede">This goes straight to the scoring page. The clock starts paused.</p>
+        <p className="lede">
+          {scoring === 'live'
+            ? 'Score the game as it happens. You run the clock, shots, and goals. The clock starts paused.'
+            : 'Score the game from the video. The clock starts paused, and it follows the film.'}
+        </p>
       </div>
       <section className="card stack">
+        <div className="mode-choice">
+          <button type="button" className={scoring === 'film' ? 'mode-card on' : 'mode-card'} onClick={() => setScoring('film')}>
+            <strong>From film</strong>
+            <span>Watch the video and tag the plays. Pausing the film stops the clock.</span>
+          </button>
+          <button type="button" className={scoring === 'live' ? 'mode-card on' : 'mode-card'} onClick={() => setScoring('live')}>
+            <strong>Live</strong>
+            <span>Score at the rink. Start and stop the clock yourself.</span>
+          </button>
+        </div>
         <label className="field">
           Opponent
           <input value={opponent} onChange={(event) => setOpponent(event.target.value)} placeholder="Seattle Jr. Kraken" />
@@ -131,14 +147,16 @@ export function Setup() {
             </select>
           </label>
         </div>
-        <label className="field">
-          YouTube link
-          <input
-            value={youtubeUrl}
-            onChange={(event) => setYoutubeUrl(event.target.value)}
-            placeholder="https://www.youtube.com/watch?v=…"
-          />
-        </label>
+        {scoring === 'film' ? (
+          <label className="field">
+            YouTube link
+            <input
+              value={youtubeUrl}
+              onChange={(event) => setYoutubeUrl(event.target.value)}
+              placeholder="https://www.youtube.com/watch?v=…"
+            />
+          </label>
+        ) : null}
         <div className="length-columns">
           <div className="length-column">
             <h2>Periods</h2>

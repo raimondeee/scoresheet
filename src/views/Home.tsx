@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { formatClock, formatDate, formatGameStamp, readRemaining } from '../hockey.ts';
+import { parseScorebook } from '../storage.ts';
 import { useApp } from '../store.tsx';
+import type { AppState } from '../types.ts';
 
 type SavedCopy = { name: string; savedAt: string };
 
@@ -10,6 +12,9 @@ export function Home() {
   const [discardId, setDiscardId] = useState<string | null>(null);
   const [copies, setCopies] = useState<SavedCopy[]>([]);
   const [restoreName, setRestoreName] = useState<string | null>(null);
+  const [pendingBook, setPendingBook] = useState<AppState | null>(null);
+  const [importError, setImportError] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
   const discard = live.find((game) => game.id === discardId);
   const restoring = copies.find((copy) => copy.name === restoreName);
   const bookStamp = app.state.games.map((game) => `${game.id}:${game.updatedAt}:${game.events.length}`).join('|');
@@ -31,6 +36,22 @@ export function Home() {
       cancelled = true;
     };
   }, [bookStamp]);
+
+  function chooseFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    file.text().then((text) => {
+      const book = parseScorebook(text);
+      if (!book) {
+        setPendingBook(null);
+        setImportError('This file is not a scorebook.');
+        return;
+      }
+      setImportError('');
+      setPendingBook(book);
+    });
+  }
 
   async function restore(name: string) {
     const response = await fetch('/api/history/restore', {
@@ -63,7 +84,7 @@ export function Home() {
               <div>
                 <strong>{game.opponent}</strong>
                 <p>
-                  {formatDate(game.date)} · {formatGameStamp(game.clock.period, readRemaining(game.clock, Date.now()))} ·{' '}
+                  {game.scoring === 'live' ? 'Live' : 'Film'} · {formatDate(game.date)} · {formatGameStamp(game.clock.period, readRemaining(game.clock, Date.now()))} ·{' '}
                   {game.scoreUs}–{game.scoreOpp}
                   {game.clock.running ? ' · clock running' : ' · paused'}
                 </p>
@@ -105,6 +126,21 @@ export function Home() {
       </div>
 
       <section className="card stack">
+        <h2>Scorebook file</h2>
+        <p className="muted">Export saves a copy you can open on another computer. Upload replaces the scorebook in this browser.</p>
+        <div className="row">
+          <button type="button" className="btn btn-green" onClick={app.download}>
+            Export
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => fileRef.current?.click()}>
+            Upload
+          </button>
+          <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={chooseFile} />
+        </div>
+        {importError ? <p className="bad">{importError}</p> : null}
+      </section>
+
+      <section className="card stack">
         <h2>Earlier copies</h2>
         <p className="muted">
           A copy is kept when a game is created, when a new period starts, and when a game is finalized. The current file also lives in the git repo, so a push keeps it off this machine.
@@ -118,14 +154,34 @@ export function Home() {
             </button>
           </div>
         ))}
-        <p className="footnote">
-          You can also{' '}
-          <button type="button" className="text-btn" onClick={app.download}>
-            download a copy
-          </button>
-          .
-        </p>
       </section>
+
+      {pendingBook ? (
+        <div className="modal-back" onMouseDown={() => setPendingBook(null)}>
+          <div className="modal" role="dialog" aria-label="Upload scorebook" onMouseDown={(event) => event.stopPropagation()}>
+            <h2>Upload this scorebook?</h2>
+            <p>
+              This replaces the scorebook in this browser. The file has {pendingBook.games.length}{' '}
+              {pendingBook.games.length === 1 ? 'game' : 'games'} and {pendingBook.roster.length} players.
+            </p>
+            <div className="row">
+              <button
+                type="button"
+                className="btn btn-green"
+                onClick={() => {
+                  app.replaceBook(pendingBook);
+                  setPendingBook(null);
+                }}
+              >
+                Upload scorebook
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setPendingBook(null)}>
+                Keep current
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {restoring ? (
         <div className="modal-back" onMouseDown={() => setRestoreName(null)}>

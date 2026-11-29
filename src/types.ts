@@ -118,6 +118,8 @@ export type Game = {
   date: string;
   homeAway: 'home' | 'away';
   youtubeUrl: string;
+  /** Film games are scored from a video. Live games are scored as they happen. */
+  scoring: 'film' | 'live';
   status: 'live' | 'final';
   createdAt: string;
   updatedAt: string;
@@ -159,6 +161,7 @@ export type NewGame = {
   penaltyLengthsMs: PenaltyLengths;
   goalieId: string | null;
   dressedIds: string[];
+  scoring?: 'film' | 'live';
 };
 
 export type GoalInput = {

@@ -1,5 +1,5 @@
 import { initialState } from './seed.ts';
-import type { AppState } from './types.ts';
+import type { AppState, Game } from './types.ts';
 
 const STORAGE_KEY = 'winterhawks-scorebook';
 
@@ -12,8 +12,20 @@ export function normalize(raw: unknown): AppState | null {
     teamName: value.teamName || initialState().teamName,
     roster: value.roster,
     filmLeadSeconds: typeof value.filmLeadSeconds === 'number' ? value.filmLeadSeconds : 10,
-    games: value.games,
+    games: value.games.map((game) => normalizeGame(game)),
   };
+}
+
+function normalizeGame(game: Game): Game {
+  return { ...game, scoring: game.scoring === 'live' ? 'live' : 'film' };
+}
+
+export function parseScorebook(text: string): AppState | null {
+  try {
+    return normalize(JSON.parse(text));
+  } catch {
+    return null;
+  }
 }
 
 export async function loadState(): Promise<AppState> {
