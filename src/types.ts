@@ -104,6 +104,10 @@ export type Clock = {
   remainingMs: number;
   anchorEpoch: number | null;
   anchorRemainingMs: number | null;
+  /** Playhead the running clock is tied to. Wall time does not count while this is set. */
+  filmAnchorSeconds?: number | null;
+  /** True after a skip until the playhead arrives at filmAnchorSeconds. */
+  filmSeeking?: boolean;
 };
 
 export type PenaltyLengths = {

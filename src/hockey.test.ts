@@ -15,9 +15,11 @@ import {
   editEvent,
   addOurPenaltyShot,
   alignFilm,
+  anchorFilm,
   clearPenalty,
   createGame,
   finalizeGame,
+  followFilm,
   freeze,
   pauseClock,
   playStep,
@@ -499,6 +501,65 @@ test('a ten second step moves the film and the game clock together', () => {
   assert.equal(running.clock.remainingMs, 888_000);
   assert.equal(running.videoSeconds, 20);
   assert.equal(running.goalieMs.g, 12_000);
+});
+
+test('a running film clock waits through a seek and stays locked to the playhead', () => {
+  let game = startClock(fresh(), 0);
+  game = anchorFilm(game, 40, 0);
+  game = {
+    ...game,
+    goalieMs: { g: 60_000 },
+    penalties: [
+      {
+        id: 'p',
+        side: 'us',
+        playerId: 'a',
+        infraction: 'Hook',
+        kind: 'minor',
+        durationMs: 120_000,
+        remainingMs: 30_000,
+        affectsStrength: true,
+        endsOnGoal: true,
+      },
+    ],
+  };
+  game = freeze(game, 8_000, true);
+  assert.equal(game.clock.remainingMs, 900_000);
+  assert.equal(readRemaining(game.clock, 8_000), 900_000);
+
+  game = followFilm(game, 60, 8_000);
+  assert.equal(game.clock.remainingMs, 880_000);
+  assert.equal(game.clock.filmAnchorSeconds, 60);
+  assert.equal(game.penalties[0].remainingMs, 10_000);
+  assert.equal(game.goalieMs.g, 80_000);
+
+  const sync = 880_000 + 60_000;
+  game = playStep(game, -10_000, 60, 9_000, true);
+  assert.equal(game.clock.remainingMs, 890_000);
+  assert.equal(game.videoSeconds, 50);
+  assert.equal(game.clock.filmSeeking, true);
+  assert.equal(game.penalties[0].remainingMs, 20_000);
+  assert.equal(game.goalieMs.g, 70_000);
+  assert.equal(readRemaining(game.clock, 14_000, 60), 890_000);
+
+  const held = followFilm(game, 60, 14_000);
+  assert.equal(held.clock.remainingMs, 890_000);
+  assert.equal(held.clock.filmSeeking, true);
+  assert.equal(held.penalties[0].remainingMs, 20_000);
+
+  game = followFilm(held, 50.4, 15_000);
+  assert.equal(game.clock.filmSeeking, false);
+  assert.equal(game.clock.filmAnchorSeconds, 50.4);
+  assert.equal(game.clock.remainingMs, 889_600);
+  assert.equal(game.penalties[0].remainingMs, 19_600);
+  assert.equal(game.goalieMs.g, 70_400);
+  assert.equal(game.clock.remainingMs + Math.round((game.clock.filmAnchorSeconds ?? 0) * 1000), sync);
+
+  game = followFilm(game, 60.4, 30_000);
+  assert.equal(game.clock.remainingMs, 879_600);
+  game = playStep(game, -10_000, 60.4, 30_000, true);
+  assert.equal(game.videoSeconds, 50.4);
+  assert.equal(game.clock.remainingMs + Math.round((game.videoSeconds ?? 0) * 1000), sync);
 });
 
 test('correcting a goalie moves minutes, saves, and goals for the chosen periods', () => {

@@ -1,5 +1,6 @@
 import {
   clockElapsed,
+  filmClockDeltaMs,
   formatClock,
   formatDurationLabel,
   formatGameStamp,
@@ -91,6 +92,23 @@ function touch(game: Game, t: number, roster: Player[], ids: Array<string | null
 }
 
 export function freeze(game: Game, t: number, keepRunning: boolean): Game {
+  if (game.clock.running && game.clock.filmAnchorSeconds != null && game.clock.anchorRemainingMs != null) {
+    const remaining = game.clock.anchorRemainingMs;
+    const running = Boolean(keepRunning && remaining > 0);
+    return {
+      ...game,
+      updatedAt: new Date(t).toISOString(),
+      clock: {
+        period: game.clock.period,
+        running,
+        remainingMs: remaining,
+        anchorEpoch: running ? t : null,
+        anchorRemainingMs: running ? remaining : null,
+        filmAnchorSeconds: running ? game.clock.filmAnchorSeconds : null,
+        filmSeeking: running ? Boolean(game.clock.filmSeeking) : false,
+      },
+    };
+  }
   const runningBefore = game.clock.running && game.clock.anchorEpoch != null && game.clock.anchorRemainingMs != null;
   const dt = runningBefore ? Math.max(0, t - game.clock.anchorEpoch!) : 0;
   const baseRemaining = runningBefore ? game.clock.anchorRemainingMs! : game.clock.remainingMs;
@@ -110,6 +128,8 @@ export function freeze(game: Game, t: number, keepRunning: boolean): Game {
       remainingMs: remaining,
       anchorEpoch: running ? t : null,
       anchorRemainingMs: running ? remaining : null,
+      filmAnchorSeconds: null,
+      filmSeeking: false,
     },
     penalties,
     goalieMs,
@@ -128,6 +148,8 @@ export function startClock(game: Game, t: number): Game {
       running: true,
       anchorEpoch: t,
       anchorRemainingMs: paused.clock.remainingMs,
+      filmAnchorSeconds: null,
+      filmSeeking: false,
     },
   };
 }
@@ -425,41 +447,153 @@ function periodLen(game: Game, period: number) {
   return game.periodLengthsMs[Math.min(2, Math.max(0, period - 1))] ?? 0;
 }
 
+/** Commit film time into the clock, penalties, and the goalie who is in. */
+function commitFilm(game: Game, dt: number, videoSeconds: number, t: number): Game {
+  const length = periodLen(game, game.clock.period);
+  const base = game.clock.anchorRemainingMs ?? game.clock.remainingMs;
+  const remaining = Math.min(length, Math.max(0, base - dt));
+  const running = Boolean(game.clock.running && remaining > 0);
+  const penalties = game.penalties
+    .map((penalty) => ({
+      ...penalty,
+      remainingMs: Math.min(penalty.durationMs, Math.max(0, penalty.remainingMs - dt)),
+    }))
+    .filter((penalty) => penalty.remainingMs > 0);
+  const goalieMs = { ...game.goalieMs };
+  if (dt !== 0 && game.goalieId) {
+    const next = Math.max(0, (goalieMs[game.goalieId] || 0) + dt);
+    if (next) goalieMs[game.goalieId] = next;
+    else delete goalieMs[game.goalieId];
+  }
+  return {
+    ...game,
+    updatedAt: new Date(t).toISOString(),
+    penalties,
+    goalieMs,
+    clock: {
+      period: game.clock.period,
+      running,
+      remainingMs: remaining,
+      anchorEpoch: running ? t : null,
+      anchorRemainingMs: running ? remaining : null,
+      filmAnchorSeconds: running ? videoSeconds : null,
+      filmSeeking: false,
+    },
+  };
+}
+
 /** Move the film and the game clock by the same amount. Positive delta counts the clock down. */
-export function playStep(game: Game, deltaMs: number, videoSeconds: number, t: number): Game {
-  const frozen = game.clock.running ? freeze(game, t, true) : game;
-  const length = periodLen(frozen, frozen.clock.period);
-  const remaining = frozen.clock.remainingMs;
-  const videoMs = Math.max(0, Math.round(videoSeconds * 1000));
+export function playStep(game: Game, deltaMs: number, videoSeconds: number, t: number, trackFilm = false): Game {
+  let video = Math.max(0, videoSeconds);
+  let base = game;
+  if (game.clock.running && game.clock.filmAnchorSeconds != null && game.clock.anchorRemainingMs != null) {
+    if (game.clock.filmSeeking) {
+      video = game.clock.filmAnchorSeconds;
+      base = {
+        ...game,
+        clock: {
+          ...game.clock,
+          anchorEpoch: t,
+          remainingMs: game.clock.anchorRemainingMs,
+          anchorRemainingMs: game.clock.anchorRemainingMs,
+        },
+      };
+    } else {
+      const dt = Math.round((video - game.clock.filmAnchorSeconds) * 1000);
+      base = commitFilm(game, dt < -750 ? 0 : dt, video, t);
+    }
+  } else if (game.clock.running) {
+    base = freeze(game, t, true);
+  }
+  const length = periodLen(base, base.clock.period);
+  const remaining = base.clock.remainingMs;
+  const videoMs = Math.max(0, Math.round(video * 1000));
   let applied = Math.round(deltaMs);
   if (applied > 0) applied = Math.min(applied, remaining);
   else applied = Math.max(applied, -(length - remaining), -videoMs);
   const nextRemaining = remaining - applied;
-  const penalties = frozen.penalties
+  const penalties = base.penalties
     .map((penalty) => ({
       ...penalty,
       remainingMs: Math.min(penalty.durationMs, Math.max(0, penalty.remainingMs - applied)),
     }))
     .filter((penalty) => penalty.remainingMs > 0);
-  const goalieMs = { ...frozen.goalieMs };
-  if (applied !== 0 && frozen.goalieId) {
-    const next = Math.max(0, (goalieMs[frozen.goalieId] || 0) + applied);
-    if (next) goalieMs[frozen.goalieId] = next;
-    else delete goalieMs[frozen.goalieId];
+  const goalieMs = { ...base.goalieMs };
+  if (applied !== 0 && base.goalieId) {
+    const next = Math.max(0, (goalieMs[base.goalieId] || 0) + applied);
+    if (next) goalieMs[base.goalieId] = next;
+    else delete goalieMs[base.goalieId];
   }
-  const running = Boolean(frozen.clock.running && nextRemaining > 0);
+  const running = Boolean(base.clock.running && nextRemaining > 0);
+  const nextVideo = Math.max(0, (videoMs + applied) / 1000);
+  const track = Boolean(running && trackFilm);
   return {
-    ...frozen,
+    ...base,
     updatedAt: new Date(t).toISOString(),
-    videoSeconds: Math.max(0, Math.round((videoMs + applied) / 1000)),
+    videoSeconds: nextVideo,
     penalties,
     goalieMs,
     clock: {
-      period: frozen.clock.period,
+      period: base.clock.period,
       running,
       remainingMs: nextRemaining,
       anchorEpoch: running ? t : null,
       anchorRemainingMs: running ? nextRemaining : null,
+      filmAnchorSeconds: track ? nextVideo : null,
+      filmSeeking: track,
+    },
+  };
+}
+
+/** Catch the running clock up to the film playhead. A skip that has not landed does not count. */
+export function followFilm(game: Game, videoSeconds: number, t: number): Game {
+  const clock = game.clock;
+  if (!clock.running || clock.filmAnchorSeconds == null || clock.anchorRemainingMs == null) return game;
+  if (!Number.isFinite(videoSeconds)) return game;
+  const video = Math.max(0, videoSeconds);
+  const gapMs = Math.round((video - clock.filmAnchorSeconds) * 1000);
+  if (clock.filmSeeking && gapMs > 750) {
+    if (clock.anchorEpoch != null && t - clock.anchorEpoch < 250) return game;
+    return {
+      ...game,
+      clock: { ...clock, anchorEpoch: t, remainingMs: clock.anchorRemainingMs },
+    };
+  }
+  const dt = filmClockDeltaMs(clock, video);
+  if (dt == null || (dt === 0 && !clock.filmSeeking)) return game;
+  return commitFilm(game, dt, video, t);
+}
+
+/** Lock a running clock to the current playhead so the next seconds follow the film. */
+export function anchorFilm(game: Game, videoSeconds: number, t: number): Game {
+  if (!game.clock.running || !Number.isFinite(videoSeconds)) return game;
+  const video = Math.max(0, videoSeconds);
+  if (game.clock.filmAnchorSeconds != null) return followFilm(game, video, t);
+  const frozen = freeze(game, t, true);
+  if (!frozen.clock.running || frozen.clock.anchorRemainingMs == null) return frozen;
+  return {
+    ...frozen,
+    updatedAt: new Date(t).toISOString(),
+    clock: { ...frozen.clock, filmAnchorSeconds: video, filmSeeking: false, anchorEpoch: t },
+  };
+}
+
+/** Leave the film clock and keep counting on the wall clock from the last committed time. */
+export function releaseFilm(game: Game, t: number): Game {
+  if (game.clock.filmAnchorSeconds == null && !game.clock.filmSeeking) return game;
+  const remaining = game.clock.anchorRemainingMs ?? game.clock.remainingMs;
+  const running = Boolean(game.clock.running && remaining > 0);
+  return {
+    ...game,
+    updatedAt: new Date(t).toISOString(),
+    clock: {
+      period: game.clock.period,
+      running,
+      remainingMs: remaining,
+      anchorEpoch: running ? t : null,
+      anchorRemainingMs: running ? remaining : null,
+      filmAnchorSeconds: null,
+      filmSeeking: false,
     },
   };
 }

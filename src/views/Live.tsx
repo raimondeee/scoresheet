@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { BoxScore } from '../components/BoxScore.tsx';
 import { GoalieWindow } from '../components/GoalieWindow.tsx';
 import { TimeNumber } from '../components/TimeNumber.tsx';
@@ -75,41 +75,16 @@ type Wizard =
   | { type: 'goalie' }
   | { type: 'finish' };
 
-function ClockDigits({ clock }: { clock: Game['clock'] }) {
+function ClockDigits({ clock, filmTime }: { clock: Game['clock']; filmTime: RefObject<(() => number | null) | null> }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    if (!clock.running) {
-      node.textContent = formatClock(clock.remainingMs);
-      return;
-    }
-    let frame = 0;
-    const draw = () => {
-      node.textContent = formatClock(readRemaining(clock, Date.now()));
-      frame = requestAnimationFrame(draw);
-    };
-    draw();
-    return () => cancelAnimationFrame(frame);
-  }, [clock]);
-  return (
-    <div className="clock-digits" ref={ref}>
-      {formatClock(readRemaining(clock, Date.now()))}
-    </div>
-  );
-}
-
-function PenaltyTime({ penalty, clock }: { penalty: ActivePenalty; clock: Game['clock'] }) {
-  const ref = useRef<HTMLElement>(null);
-  const penaltyRef = useRef(penalty);
   const clockRef = useRef(clock);
-  penaltyRef.current = penalty;
   clockRef.current = clock;
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
     const draw = () => {
-      node.textContent = formatClock(readPenaltyRemaining(penaltyRef.current, clockRef.current, Date.now()));
+      const video = filmTime.current?.() ?? null;
+      node.textContent = formatClock(readRemaining(clockRef.current, Date.now(), video));
     };
     if (!clock.running) {
       draw();
@@ -122,7 +97,47 @@ function PenaltyTime({ penalty, clock }: { penalty: ActivePenalty; clock: Game['
     };
     loop();
     return () => cancelAnimationFrame(frame);
-  }, [clock.running, clock.anchorEpoch, penalty.id, penalty.remainingMs]);
+  }, [clock.running, clock.remainingMs, clock.anchorEpoch, clock.filmAnchorSeconds, clock.filmSeeking, filmTime]);
+  return (
+    <div className="clock-digits" ref={ref}>
+      {formatClock(readRemaining(clock, Date.now()))}
+    </div>
+  );
+}
+
+function PenaltyTime({
+  penalty,
+  clock,
+  filmTime,
+}: {
+  penalty: ActivePenalty;
+  clock: Game['clock'];
+  filmTime: RefObject<(() => number | null) | null>;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  const penaltyRef = useRef(penalty);
+  const clockRef = useRef(clock);
+  penaltyRef.current = penalty;
+  clockRef.current = clock;
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const draw = () => {
+      const video = filmTime.current?.() ?? null;
+      node.textContent = formatClock(readPenaltyRemaining(penaltyRef.current, clockRef.current, Date.now(), video));
+    };
+    if (!clock.running) {
+      draw();
+      return;
+    }
+    let frame = 0;
+    const loop = () => {
+      draw();
+      frame = requestAnimationFrame(loop);
+    };
+    loop();
+    return () => cancelAnimationFrame(frame);
+  }, [clock.running, clock.anchorEpoch, clock.filmAnchorSeconds, clock.filmSeeking, penalty.id, penalty.remainingMs, filmTime]);
   return <b ref={ref}>{formatClock(readPenaltyRemaining(penalty, clock, Date.now()))}</b>;
 }
 
@@ -155,6 +170,8 @@ export function Live() {
   const videoRef = useRef(videoText);
   videoRef.current = videoText;
   const playerRef = useRef<FilmPlayerHandle>(null);
+  const filmTime = useRef<(() => number | null) | null>(null);
+  filmTime.current = () => (showFilm ? playerRef.current?.time() ?? null : null);
   const stampRef = useRef<number | null>(null);
   const expireLock = useRef(false);
   const tapTimer = useRef<number | null>(null);
@@ -191,13 +208,28 @@ export function Live() {
     }
     const id = window.setInterval(() => {
       if (!game.clock.running || expireLock.current) return;
-      if (readRemaining(game.clock, Date.now()) <= 0) {
+      if (readRemaining(game.clock, Date.now(), playerRef.current?.time() ?? null) <= 0) {
         expireLock.current = true;
         app.expire(game.id);
       }
     }, 200);
     return () => window.clearInterval(id);
-  }, [game?.clock.running, game?.clock.anchorEpoch, game?.id, app]);
+  }, [game?.clock.running, game?.clock.anchorEpoch, game?.clock.filmAnchorSeconds, game?.id, app]);
+
+  useEffect(() => {
+    if (!game?.clock.running || game.scoring === 'live') return;
+    if (!showFilm) {
+      if (game.clock.filmAnchorSeconds != null) app.releaseFilm(game.id);
+      return;
+    }
+    const id = window.setInterval(() => {
+      const time = playerRef.current?.time();
+      if (time == null) return;
+      if (game.clock.filmAnchorSeconds == null) app.anchorFilm(game.id, time);
+      else app.followFilm(game.id, time);
+    }, 400);
+    return () => window.clearInterval(id);
+  }, [showFilm, game?.scoring, game?.clock.running, game?.clock.filmAnchorSeconds, game?.id, app]);
 
   useEffect(() => {
     if (!game?.clock.running) return;
@@ -226,8 +258,9 @@ export function Live() {
   const filmId = youtubeId(game.youtubeUrl);
   const liveMode = game.scoring === 'live';
   const now = Date.now() + tick * 0;
-  const sit = situation(game.penalties, game.clock, now);
-  const remaining = readRemaining(game.clock, now);
+  const filmSample = showFilm ? playerRef.current?.time() ?? null : null;
+  const sit = situation(game.penalties, game.clock, now, filmSample);
+  const remaining = readRemaining(game.clock, now, filmSample);
   const periodOver = !game.clock.running && remaining <= 0;
   const inBox = new Set(sit.penalties.filter((penalty) => penalty.side === 'us' && penalty.playerId).map((penalty) => penalty.playerId as string));
   const ourMode = plusMinusFor(true, sit.ourStrength, false);
@@ -266,8 +299,16 @@ export function Live() {
     if (at != null) setFilmPauseAt(at);
   }
 
+  function syncFilm() {
+    if (!showFilm || !game!.clock.running || game!.clock.filmAnchorSeconds == null) return;
+    const time = playerRef.current?.time();
+    if (time == null) return;
+    app.followFilm(game!.id, time);
+  }
+
   function begin(next: Wizard) {
     if (next.type === 'goal' || next.type === 'opp-goal' || next.type === 'penalty') holdStamp();
+    syncFilm();
     app.pause(game!.id);
     setWizard(next);
   }
@@ -280,9 +321,9 @@ export function Live() {
   function nudgeFilm(delta: number) {
     const precise = showFilm ? playerRef.current?.time() : null;
     const current = precise ?? readPlayhead() ?? 0;
-    const next = app.shiftPlay(game!.id, delta * 1000, current);
-    playerRef.current?.seek(next);
-    setVideoText(formatVideo(Math.round(next)));
+    const next = app.shiftPlay(game!.id, delta * 1000, current, precise != null);
+    if (precise != null) playerRef.current?.seek(next);
+    setVideoText(formatVideo(next));
   }
 
   function restoreTo(event: GameEvent) {
@@ -329,7 +370,18 @@ export function Live() {
       {liveMode ? null : <section className={showFilm ? 'film-stage' : 'card film-dock'}>
         <div className="spread">
           <h2>Film</h2>
-          <button type="button" className={showFilm ? 'btn btn-green' : 'btn btn-ghost'} onClick={() => setShowFilm((on) => !on)}>
+          <button
+            type="button"
+            className={showFilm ? 'btn btn-green' : 'btn btn-ghost'}
+            onClick={() => {
+              if (showFilm) {
+                const time = playerRef.current?.time();
+                if (time != null && game.clock.running) app.followFilm(game.id, time);
+                if (game.clock.filmAnchorSeconds != null) app.releaseFilm(game.id);
+              }
+              setShowFilm((on) => !on);
+            }}
+          >
             {showFilm ? 'Hide film' : 'Play film here'}
           </button>
         </div>
@@ -354,7 +406,10 @@ export function Live() {
                   videoId={filmId}
                   start={game.videoSeconds ?? 0}
                   onPause={() => {
+                    if (game.clock.filmSeeking) return;
                     rememberFilmPause();
+                    const time = playerRef.current?.time();
+                    if (time != null && game.clock.running) app.followFilm(game.id, time);
                     if (game.clock.running) app.pause(game.id);
                   }}
                 />
@@ -402,17 +457,23 @@ export function Live() {
             <span>{ordinalPeriod(game.clock.period)}</span>
             <span>{strengthLabel(sit.man)}</span>
           </div>
-          <ClockDigits clock={game.clock} />
+          <ClockDigits clock={game.clock} filmTime={filmTime} />
           <button
             type="button"
             className={game.clock.running ? 'clock-btn run' : 'clock-btn pause'}
             disabled={periodOver}
             onClick={() => {
-              if (game.clock.running) app.pause(game.id);
-              else {
+              if (game.clock.running) {
+                syncFilm();
+                app.pause(game.id);
+              } else {
                 setFilmPauseAt(null);
                 app.start(game.id);
-                if (!liveMode && showFilm && filmId) playerRef.current?.play();
+                if (!liveMode && showFilm && filmId) {
+                  const time = playerRef.current?.time();
+                  if (time != null) app.anchorFilm(game.id, time);
+                  playerRef.current?.play();
+                }
               }
             }}
           >
@@ -488,7 +549,7 @@ export function Live() {
                             onClick={() => openPenalty(penalty)}
                           >
                             <em>{penaltyLabel(penalty)}</em>
-                            <PenaltyTime penalty={penalty} clock={game.clock} />
+                            <PenaltyTime penalty={penalty} clock={game.clock} filmTime={filmTime} />
                           </button>
                         );
                       })}
@@ -515,6 +576,7 @@ export function Live() {
               type="button"
               className={`action opp-shot${tap === 'opp-shot' ? ' tapped' : ''}`}
               onClick={() => {
+                syncFilm();
                 app.oppShot(game.id, videoNow());
                 flash('opp-shot');
               }}
@@ -568,6 +630,7 @@ export function Live() {
               type="button"
               className={`action great${tap === 'great' ? ' tapped' : ''}`}
               onClick={() => {
+                syncFilm();
                 app.greatPlay(game.id, '', videoNow());
                 flash('great');
               }}
@@ -630,7 +693,7 @@ export function Live() {
 
       {wizard?.type === 'shot' ? (
         <Modal title="Our shot" subtitle="Clock keeps running." onClose={close}>
-          <PlayerGrid players={skaters} onPick={(playerId) => { app.ourShot(game.id, playerId, videoNow()); close(); }} />
+          <PlayerGrid players={skaters} onPick={(playerId) => { syncFilm(); app.ourShot(game.id, playerId, videoNow()); close(); }} />
         </Modal>
       ) : null}
 
@@ -788,6 +851,7 @@ export function Live() {
           roster={roster}
           onClose={close}
           onSwitch={(goalieId) => {
+            syncFilm();
             app.changeGoalie(game.id, goalieId, videoNow());
             close();
           }}

@@ -15,10 +15,13 @@ import {
   createGame,
   editEvent,
   finalizeGame,
+  anchorFilm,
+  followFilm,
   freeze,
   nextPeriod,
   pauseClock,
   playStep,
+  releaseFilm,
   removeEvent,
   setClock,
   setDressed,
@@ -92,7 +95,10 @@ type Store = {
   setRemaining: (id: string, remainingMs: number) => void;
   advancePeriod: (id: string) => void;
   stampVideo: (id: string, video: number | null) => void;
-  shiftPlay: (id: string, deltaMs: number, videoSeconds: number) => number;
+  shiftPlay: (id: string, deltaMs: number, videoSeconds: number, trackFilm?: boolean) => number;
+  followFilm: (id: string, videoSeconds: number) => void;
+  anchorFilm: (id: string, videoSeconds: number) => void;
+  releaseFilm: (id: string) => void;
   editEventVideo: (id: string, eventId: string, video: number | null) => void;
   editEvent: (id: string, eventId: string, edit: EventEdit) => void;
   removeEvent: (id: string, eventId: string) => void;
@@ -254,18 +260,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setRemaining: (id, remainingMs) => update(id, (game, _roster, t) => setClock(game, remainingMs, t)),
     advancePeriod: (id) => update(id, (game, _roster, t) => nextPeriod(game, t)),
     stampVideo: (id, video) => update(id, (game, _roster, t) => setVideoSeconds(game, video, t)),
-    shiftPlay: (id, deltaMs, videoSeconds) => {
+    shiftPlay: (id, deltaMs, videoSeconds, trackFilm = false) => {
       const t = Date.now();
       const current = stateRef.current;
       const game = current?.games.find((item) => item.id === id);
       if (!current || !game) return Math.max(0, videoSeconds);
-      const stepped = playStep(game, deltaMs, videoSeconds, t);
+      const stepped = playStep(game, deltaMs, videoSeconds, t, trackFilm);
       setState({
         ...current,
         games: current.games.map((item) => (item.id === id ? stepped : item)),
       });
       return stepped.videoSeconds ?? videoSeconds;
     },
+    followFilm: (id, videoSeconds) => update(id, (game, _roster, t) => followFilm(game, videoSeconds, t)),
+    anchorFilm: (id, videoSeconds) => update(id, (game, _roster, t) => anchorFilm(game, videoSeconds, t)),
+    releaseFilm: (id) => update(id, (game, _roster, t) => releaseFilm(game, t)),
     editEventVideo: (id, eventId, video) => update(id, (game, _roster, t) => setEventVideo(game, eventId, video, t)),
     editEvent: (id, eventId, edit) => update(id, (game, roster, t) => editEvent(game, roster, eventId, edit, t)),
     removeEvent: (id, eventId) => update(id, (game, _roster, t) => removeEvent(game, eventId, t)),

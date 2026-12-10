@@ -77,21 +77,39 @@ export function playerName(p?: Pick<Player, 'number' | 'first' | 'last'> | null)
   return `#${p.number} ${p.first} ${p.last}`.replace(/\s+/g, ' ').trim();
 }
 
-export function clockElapsed(clock: Clock, t: number) {
+/**
+ * How far the film has moved since the clock locked to it.
+ * Null when the film is not driving the clock. Zero while a skip has not landed,
+ * so the clock waits with the picture instead of counting the seek.
+ */
+export function filmClockDeltaMs(clock: Clock, videoSeconds: number | null | undefined): number | null {
+  if (!clock.running || clock.filmAnchorSeconds == null || clock.anchorRemainingMs == null) return null;
+  if (videoSeconds == null || !Number.isFinite(videoSeconds)) return 0;
+  const dt = Math.round((videoSeconds - clock.filmAnchorSeconds) * 1000);
+  if (dt < -750) return 0;
+  if (clock.filmSeeking && dt > 750) return 0;
+  return dt;
+}
+
+export function clockElapsed(clock: Clock, t: number, videoSeconds?: number | null) {
+  const filmDt = filmClockDeltaMs(clock, videoSeconds);
+  if (filmDt != null) return filmDt;
   if (!clock.running || clock.anchorEpoch == null) return 0;
   return Math.max(0, t - clock.anchorEpoch);
 }
 
 /** Remaining time is always derived from the start anchor, so the clock does not drift. */
-export function readRemaining(clock: Clock, t: number) {
+export function readRemaining(clock: Clock, t: number, videoSeconds?: number | null) {
+  const filmDt = filmClockDeltaMs(clock, videoSeconds);
+  if (filmDt != null) return Math.max(0, (clock.anchorRemainingMs ?? clock.remainingMs) - filmDt);
   if (!clock.running || clock.anchorEpoch == null || clock.anchorRemainingMs == null) {
     return clock.remainingMs;
   }
   return Math.max(0, clock.anchorRemainingMs - (t - clock.anchorEpoch));
 }
 
-export function readPenaltyRemaining(penalty: ActivePenalty, clock: Clock, t: number) {
-  return Math.max(0, penalty.remainingMs - clockElapsed(clock, t));
+export function readPenaltyRemaining(penalty: ActivePenalty, clock: Clock, t: number, videoSeconds?: number | null) {
+  return Math.max(0, penalty.remainingMs - clockElapsed(clock, t, videoSeconds));
 }
 
 export function formatClock(ms: number) {
@@ -231,8 +249,8 @@ export function minorToEnd(
   return minors.reduce((best, penalty) => (penalty.remainingMs < best.remainingMs ? penalty : best));
 }
 
-export function situation(penalties: ActivePenalty[], clock: Clock, t: number) {
-  const live = penalties.map((p) => ({ ...p, remainingMs: readPenaltyRemaining(p, clock, t) }));
+export function situation(penalties: ActivePenalty[], clock: Clock, t: number, videoSeconds?: number | null) {
+  const live = penalties.map((p) => ({ ...p, remainingMs: readPenaltyRemaining(p, clock, t, videoSeconds) }));
   const man = manpower(live);
   return {
     penalties: live.filter((p) => p.remainingMs > 0),
