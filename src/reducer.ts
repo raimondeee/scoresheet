@@ -425,6 +425,45 @@ function periodLen(game: Game, period: number) {
   return game.periodLengthsMs[Math.min(2, Math.max(0, period - 1))] ?? 0;
 }
 
+/** Move the film and the game clock by the same amount. Positive delta counts the clock down. */
+export function playStep(game: Game, deltaMs: number, videoSeconds: number, t: number): Game {
+  const frozen = game.clock.running ? freeze(game, t, true) : game;
+  const length = periodLen(frozen, frozen.clock.period);
+  const remaining = frozen.clock.remainingMs;
+  const videoMs = Math.max(0, Math.round(videoSeconds * 1000));
+  let applied = Math.round(deltaMs);
+  if (applied > 0) applied = Math.min(applied, remaining);
+  else applied = Math.max(applied, -(length - remaining), -videoMs);
+  const nextRemaining = remaining - applied;
+  const penalties = frozen.penalties
+    .map((penalty) => ({
+      ...penalty,
+      remainingMs: Math.min(penalty.durationMs, Math.max(0, penalty.remainingMs - applied)),
+    }))
+    .filter((penalty) => penalty.remainingMs > 0);
+  const goalieMs = { ...frozen.goalieMs };
+  if (applied !== 0 && frozen.goalieId) {
+    const next = Math.max(0, (goalieMs[frozen.goalieId] || 0) + applied);
+    if (next) goalieMs[frozen.goalieId] = next;
+    else delete goalieMs[frozen.goalieId];
+  }
+  const running = Boolean(frozen.clock.running && nextRemaining > 0);
+  return {
+    ...frozen,
+    updatedAt: new Date(t).toISOString(),
+    videoSeconds: Math.max(0, Math.round((videoMs + applied) / 1000)),
+    penalties,
+    goalieMs,
+    clock: {
+      period: frozen.clock.period,
+      running,
+      remainingMs: nextRemaining,
+      anchorEpoch: running ? t : null,
+      anchorRemainingMs: running ? nextRemaining : null,
+    },
+  };
+}
+
 /** Time the clock actually ran, split by the goalie who was in and the period it happened in. */
 function collectGoalieDrops(game: Game): GoalieDrop[] {
   const drops: GoalieDrop[] = [];

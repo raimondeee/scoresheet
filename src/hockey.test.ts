@@ -20,6 +20,7 @@ import {
   finalizeGame,
   freeze,
   pauseClock,
+  playStep,
   nextPeriod,
   removeEvent,
   renameGame,
@@ -445,6 +446,59 @@ test('a goalie change keeps the clock running and a dressed-list save records an
   assert.equal(dressed.goalieId, null);
   assert.equal(dressed.starterGoalieId, 'g');
   assert.equal(dressed.events.at(-1)?.detail, 'Empty net');
+});
+
+test('a ten second step moves the film and the game clock together', () => {
+  let game = fresh();
+  game = { ...game, videoSeconds: 60, clock: { ...game.clock, remainingMs: 840_000 }, goalieMs: { g: 60_000 } };
+  game = {
+    ...game,
+    penalties: [
+      {
+        id: 'p',
+        side: 'us',
+        playerId: 'a',
+        infraction: 'Hook',
+        kind: 'minor',
+        durationMs: 120_000,
+        remainingMs: 30_000,
+        affectsStrength: true,
+        endsOnGoal: true,
+      },
+    ],
+  };
+  game = playStep(game, -10_000, 60, 1_000);
+  assert.equal(game.clock.remainingMs, 850_000);
+  assert.equal(game.videoSeconds, 50);
+  assert.equal(game.events.length, 0);
+  assert.equal(game.penalties[0].remainingMs, 40_000);
+  assert.equal(game.goalieMs.g, 50_000);
+  game = playStep(game, 10_000, 50, 2_000);
+  assert.equal(game.clock.remainingMs, 840_000);
+  assert.equal(game.videoSeconds, 60);
+  assert.equal(game.penalties[0].remainingMs, 30_000);
+  assert.equal(game.goalieMs.g, 60_000);
+
+  const atStart = playStep({ ...fresh(), videoSeconds: 30 }, -10_000, 30, 3_000);
+  assert.equal(atStart.clock.remainingMs, 900_000);
+  assert.equal(atStart.videoSeconds, 30);
+
+  const nearEnd = playStep(
+    { ...fresh(), videoSeconds: 100, clock: { ...fresh().clock, remainingMs: 4_000 } },
+    10_000,
+    100,
+    4_000,
+  );
+  assert.equal(nearEnd.clock.remainingMs, 0);
+  assert.equal(nearEnd.videoSeconds, 104);
+
+  let running = startClock(fresh(), 0);
+  running = { ...running, videoSeconds: 10 };
+  running = playStep(running, 10_000, 10, 2_000);
+  assert.equal(running.clock.running, true);
+  assert.equal(running.clock.remainingMs, 888_000);
+  assert.equal(running.videoSeconds, 20);
+  assert.equal(running.goalieMs.g, 12_000);
 });
 
 test('correcting a goalie moves minutes, saves, and goals for the chosen periods', () => {

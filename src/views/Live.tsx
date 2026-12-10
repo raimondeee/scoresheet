@@ -72,7 +72,6 @@ type Wizard =
   | { type: 'lengths' }
   | { type: 'event'; eventId: string }
   | { type: 'clock' }
-  | { type: 'dressed' }
   | { type: 'goalie' }
   | { type: 'finish' };
 
@@ -278,6 +277,14 @@ export function Live() {
     setWizard(null);
   }
 
+  function nudgeFilm(delta: number) {
+    const precise = showFilm ? playerRef.current?.time() : null;
+    const current = precise ?? readPlayhead() ?? 0;
+    const next = app.shiftPlay(game!.id, delta * 1000, current);
+    playerRef.current?.seek(next);
+    setVideoText(formatVideo(Math.round(next)));
+  }
+
   function restoreTo(event: GameEvent) {
     app.returnTo(game!.id, event.id);
     if (event.videoSeconds != null) playerRef.current?.seek(event.videoSeconds);
@@ -370,9 +377,16 @@ export function Live() {
           </p>
           <h1>{game.opponent}</h1>
         </div>
-        <button type="button" className="btn btn-ghost" onClick={() => setWizard({ type: 'dressed' })}>
-          Dressed {game.dressedIds.length}
-        </button>
+        {liveMode ? null : (
+          <div className="film-skip">
+            <button type="button" className="btn btn-ghost" onClick={() => nudgeFilm(-10)}>
+              Back 10s
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => nudgeFilm(10)}>
+              Forward 10s
+            </button>
+          </div>
+        )}
       </div>
       <section className="scoreboard">
         <div className="score-side us">
@@ -779,18 +793,6 @@ export function Live() {
           }}
           onCorrect={(goalieId, periods) => {
             app.correctGoalie(game.id, goalieId, periods);
-            close();
-          }}
-        />
-      ) : null}
-
-      {wizard?.type === 'dressed' ? (
-        <DressedWindow
-          roster={[...roster].sort(byNumber)}
-          dressed={game.dressedIds}
-          onClose={close}
-          onSave={(ids) => {
-            app.editDressed(game.id, ids);
             close();
           }}
         />
@@ -1386,28 +1388,3 @@ function ClockWindow({ remainingMs, onClose, onSave }: { remainingMs: number; on
   );
 }
 
-function DressedWindow({
-  roster,
-  dressed,
-  onClose,
-  onSave,
-}: {
-  roster: Player[];
-  dressed: string[];
-  onClose: () => void;
-  onSave: (ids: string[]) => void;
-}) {
-  const [ids, setIds] = useState(dressed);
-  return (
-    <Modal title="Dressed players" onClose={onClose} wide>
-      <PlayerGrid
-        players={roster}
-        selected={ids}
-        onPick={(id) => setIds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]))}
-      />
-      <button type="button" className="btn btn-green" onClick={() => onSave(ids)}>
-        Save dressed list
-      </button>
-    </Modal>
-  );
-}

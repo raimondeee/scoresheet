@@ -18,6 +18,7 @@ import {
   freeze,
   nextPeriod,
   pauseClock,
+  playStep,
   removeEvent,
   setClock,
   setDressed,
@@ -91,6 +92,7 @@ type Store = {
   setRemaining: (id: string, remainingMs: number) => void;
   advancePeriod: (id: string) => void;
   stampVideo: (id: string, video: number | null) => void;
+  shiftPlay: (id: string, deltaMs: number, videoSeconds: number) => number;
   editEventVideo: (id: string, eventId: string, video: number | null) => void;
   editEvent: (id: string, eventId: string, edit: EventEdit) => void;
   removeEvent: (id: string, eventId: string) => void;
@@ -252,6 +254,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setRemaining: (id, remainingMs) => update(id, (game, _roster, t) => setClock(game, remainingMs, t)),
     advancePeriod: (id) => update(id, (game, _roster, t) => nextPeriod(game, t)),
     stampVideo: (id, video) => update(id, (game, _roster, t) => setVideoSeconds(game, video, t)),
+    shiftPlay: (id, deltaMs, videoSeconds) => {
+      const t = Date.now();
+      const current = stateRef.current;
+      const game = current?.games.find((item) => item.id === id);
+      if (!current || !game) return Math.max(0, videoSeconds);
+      const stepped = playStep(game, deltaMs, videoSeconds, t);
+      setState({
+        ...current,
+        games: current.games.map((item) => (item.id === id ? stepped : item)),
+      });
+      return stepped.videoSeconds ?? videoSeconds;
+    },
     editEventVideo: (id, eventId, video) => update(id, (game, _roster, t) => setEventVideo(game, eventId, video, t)),
     editEvent: (id, eventId, edit) => update(id, (game, roster, t) => editEvent(game, roster, eventId, edit, t)),
     removeEvent: (id, eventId) => update(id, (game, _roster, t) => removeEvent(game, eventId, t)),

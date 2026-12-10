@@ -11,7 +11,7 @@ export function PlayerGrid({
   badges?: Record<string, string>;
   onPick: (id: string) => void;
 }) {
-  if (!players.length) return <p className="empty">No dressed skaters. Open Dressed and check who is playing.</p>;
+  if (!players.length) return <p className="empty">No dressed skaters.</p>;
   return (
     <div className="picks">
       {players.map((player) => {
