@@ -73,6 +73,7 @@ type Wizard =
   | { type: 'event'; eventId: string }
   | { type: 'clock' }
   | { type: 'goalie' }
+  | { type: 'period' }
   | { type: 'finish' };
 
 function ClockDigits({ clock, filmTime }: { clock: Game['clock']; filmTime: RefObject<(() => number | null) | null> }) {
@@ -175,6 +176,7 @@ export function Live() {
   const stampRef = useRef<number | null>(null);
   const expireLock = useRef(false);
   const tapTimer = useRef<number | null>(null);
+  const promptedPeriod = useRef<number | null>(null);
 
   useEffect(() => {
     setVideoText(game?.videoSeconds == null ? '' : formatVideo(game.videoSeconds));
@@ -184,6 +186,7 @@ export function Live() {
     setFilmPauseAt(null);
     setTap(null);
     setReturnId(null);
+    promptedPeriod.current = null;
   }, [game?.id]);
 
   useEffect(() => () => {
@@ -208,10 +211,11 @@ export function Live() {
     }
     const id = window.setInterval(() => {
       if (!game.clock.running || expireLock.current) return;
-      if (readRemaining(game.clock, Date.now(), playerRef.current?.time() ?? null) <= 0) {
-        expireLock.current = true;
-        app.expire(game.id);
-      }
+      const time = playerRef.current?.time() ?? null;
+      if (readRemaining(game.clock, Date.now(), time) > 0) return;
+      expireLock.current = true;
+      if (time != null && game.clock.filmAnchorSeconds != null) app.followFilm(game.id, time);
+      app.expire(game.id);
     }, 200);
     return () => window.clearInterval(id);
   }, [game?.clock.running, game?.clock.anchorEpoch, game?.clock.filmAnchorSeconds, game?.id, app]);
@@ -236,6 +240,17 @@ export function Live() {
     const id = window.setInterval(() => setTick((value) => value + 1), 250);
     return () => window.clearInterval(id);
   }, [game?.clock.running, game?.id]);
+
+  useEffect(() => {
+    if (!game) return;
+    if (game.clock.running || game.clock.remainingMs > 0) {
+      if (game.clock.remainingMs > 0 && promptedPeriod.current === game.clock.period) promptedPeriod.current = null;
+      return;
+    }
+    if (game.clock.period >= 4 || promptedPeriod.current === game.clock.period) return;
+    promptedPeriod.current = game.clock.period;
+    setWizard({ type: 'period' });
+  }, [game]);
 
   const roster = app.state.roster;
   const dressed = useMemo(() => {
@@ -860,6 +875,34 @@ export function Live() {
             close();
           }}
         />
+      ) : null}
+
+      {wizard?.type === 'period' ? (
+        <Modal
+          title={`${ordinalPeriod(game.clock.period)} period is over`}
+          onClose={close}
+        >
+          <p>
+            The clock is at 0:00. {game.clock.period === 3 ? 'Overtime' : 'Next period'} loads the{' '}
+            {game.clock.period === 3 ? 'overtime' : `${ordinalPeriod(game.clock.period + 1)} period`} and leaves it paused
+            until you hit Start clock.
+          </p>
+          <div className="row">
+            <button
+              type="button"
+              className="btn btn-green"
+              onClick={() => {
+                app.advancePeriod(game.id);
+                close();
+              }}
+            >
+              {game.clock.period === 3 ? 'Overtime' : 'Next period'}
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={close}>
+              Not yet
+            </button>
+          </div>
+        </Modal>
       ) : null}
 
       {wizard?.type === 'finish' ? (

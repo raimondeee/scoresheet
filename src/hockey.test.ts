@@ -562,6 +562,43 @@ test('a running film clock waits through a seek and stays locked to the playhead
   assert.equal(game.clock.remainingMs + Math.round((game.videoSeconds ?? 0) * 1000), sync);
 });
 
+test('film time that finishes a period leaves the clock at zero until the next period is queued', () => {
+  let game = anchorFilm(startClock(fresh(), 0), 10, 0);
+  game = {
+    ...game,
+    goalieMs: { g: 1_000 },
+    penalties: [
+      {
+        id: 'p',
+        side: 'us',
+        playerId: 'a',
+        infraction: 'Hook',
+        kind: 'minor',
+        durationMs: 120_000,
+        remainingMs: 1_500,
+        affectsStrength: true,
+        endsOnGoal: true,
+      },
+    ],
+    clock: { ...game.clock, remainingMs: 2_000, anchorRemainingMs: 2_000 },
+  };
+  game = followFilm(game, 13, 5_000);
+  assert.equal(game.clock.running, false);
+  assert.equal(game.clock.remainingMs, 0);
+  assert.equal(game.clock.filmAnchorSeconds ?? null, null);
+  assert.equal(game.goalieMs.g, 4_000);
+  assert.equal(game.penalties.length, 0);
+  assert.equal(formatClock(game.clock.remainingMs), '0:00');
+  game = pauseClock(game, 6_000);
+  game = startClock(game, 7_000);
+  assert.equal(game.clock.running, false);
+  assert.equal(game.clock.remainingMs, 0);
+  game = nextPeriod(game, 8_000);
+  assert.equal(game.clock.period, 2);
+  assert.equal(game.clock.running, false);
+  assert.equal(game.clock.remainingMs, 900_000);
+});
+
 test('correcting a goalie moves minutes, saves, and goals for the chosen periods', () => {
   const withMahan: Player[] = [...roster, { id: 'g2', number: '17', first: 'Christopher', last: 'Mahan', position: 'G' }];
   let game = startClock(fresh(), 1_000);
