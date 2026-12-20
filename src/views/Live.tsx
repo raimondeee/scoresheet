@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { BoxScore } from '../components/BoxScore.tsx';
 import { GoalieWindow } from '../components/GoalieWindow.tsx';
 import { TimeNumber } from '../components/TimeNumber.tsx';
@@ -157,6 +157,34 @@ function pmCopy(forUs: boolean, mode: PlusMinus, strength: Strength) {
   return 'Plus/minus does not apply to this goal.';
 }
 
+const SHEET_KEY = 'winterhawks-film-sheet';
+const SHEET_MIN = 360;
+const FILM_MIN = 280;
+const SPLIT_GAP = 28;
+
+function clampSheet(width: number, pageWidth: number) {
+  const max = Math.max(SHEET_MIN, pageWidth - FILM_MIN - SPLIT_GAP);
+  return Math.round(Math.min(max, Math.max(SHEET_MIN, width)));
+}
+
+function fitSheet(page: HTMLElement) {
+  const frame = page.querySelector('.player-frame');
+  const height = frame?.getBoundingClientRect().height ?? 0;
+  const pageWidth = page.clientWidth;
+  if (height < 80) return clampSheet(420, pageWidth);
+  return clampSheet(pageWidth - height * (16 / 9) - SPLIT_GAP, pageWidth);
+}
+
+function savedSheetWidth() {
+  try {
+    const saved = Number(localStorage.getItem(SHEET_KEY));
+    if (Number.isFinite(saved) && saved >= SHEET_MIN) return saved;
+  } catch {
+    /* private mode */
+  }
+  return null;
+}
+
 export function Live() {
   const app = useApp();
   const game = app.state.games.find((item) => item.id === app.gameId && item.status === 'live');
@@ -168,6 +196,10 @@ export function Live() {
   const [tap, setTap] = useState<string | null>(null);
   const [filmPauseAt, setFilmPauseAt] = useState<number | null>(null);
   const [returnId, setReturnId] = useState<string | null>(null);
+  const [sheetWidth, setSheetWidth] = useState<number | null>(() => savedSheetWidth());
+  const [splitDrag, setSplitDrag] = useState(false);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const sheetCustom = useRef(savedSheetWidth() != null);
   const videoRef = useRef(videoText);
   videoRef.current = videoText;
   const playerRef = useRef<FilmPlayerHandle>(null);
@@ -252,6 +284,27 @@ export function Live() {
     setWizard({ type: 'period' });
   }, [game]);
 
+  useLayoutEffect(() => {
+    if (!showFilm) return;
+    const page = pageRef.current;
+    if (!page) return;
+    const apply = () => {
+      if (window.innerWidth <= 760) return;
+      setSheetWidth((current) => {
+        const next = sheetCustom.current && current != null
+          ? clampSheet(current, page.clientWidth)
+          : fitSheet(page);
+        return current === next ? current : next;
+      });
+    };
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(page);
+    const frame = page.querySelector('.player-frame');
+    if (frame) observer.observe(frame);
+    return () => observer.disconnect();
+  }, [showFilm, game?.youtubeUrl]);
+
   const roster = app.state.roster;
   const dressed = useMemo(() => {
     if (!game) return [];
@@ -333,6 +386,49 @@ export function Live() {
     setWizard(null);
   }
 
+  function rememberSheet(width: number) {
+    sheetCustom.current = true;
+    setSheetWidth(width);
+    try {
+      localStorage.setItem(SHEET_KEY, String(width));
+    } catch {
+      /* private mode */
+    }
+  }
+
+  function startSplit(event: React.PointerEvent<HTMLDivElement>) {
+    const page = pageRef.current;
+    if (event.button !== 0 || !page) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = sheetWidth ?? page.querySelector('.live-sheet')?.getBoundingClientRect().width ?? 420;
+    setSplitDrag(true);
+    document.body.classList.add('film-splitting');
+    const move = (next: PointerEvent) => {
+      rememberSheet(clampSheet(startWidth - (next.clientX - startX), page.clientWidth));
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.classList.remove('film-splitting');
+      setSplitDrag(false);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
+  function resetSplit() {
+    const page = pageRef.current;
+    if (!page) return;
+    sheetCustom.current = false;
+    try {
+      localStorage.removeItem(SHEET_KEY);
+    } catch {
+      /* private mode */
+    }
+    setSheetWidth(fitSheet(page));
+  }
+
   function nudgeFilm(delta: number) {
     const precise = showFilm ? playerRef.current?.time() : null;
     const current = precise ?? readPlayhead() ?? 0;
@@ -381,7 +477,11 @@ export function Live() {
   const returnEvent = returnId ? (game.events.find((event) => event.id === returnId) ?? null) : null;
 
   return (
-    <div className={`page live-page${showFilm ? ' with-film' : ''}`}>
+    <div
+      ref={pageRef}
+      className={`page live-page${showFilm ? ' with-film' : ''}`}
+      style={showFilm && sheetWidth != null ? ({ '--sheet-width': `${sheetWidth}px` } as CSSProperties) : undefined}
+    >
       {liveMode ? null : <section className={showFilm ? 'film-stage' : 'card film-dock'}>
         <div className="spread">
           <h2>Film</h2>
@@ -438,6 +538,27 @@ export function Live() {
           <p className="muted">Watch the uploaded film on this page. Each tag saves the moment you tap it.</p>
         )}
       </section>}
+
+      {showFilm ? (
+        <div
+          className={`film-split${splitDrag ? ' dragging' : ''}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize film and scoring"
+          aria-valuemin={SHEET_MIN}
+          aria-valuenow={sheetWidth ?? undefined}
+          tabIndex={0}
+          onPointerDown={startSplit}
+          onDoubleClick={resetSplit}
+          onKeyDown={(event) => {
+            const page = pageRef.current;
+            if (!page || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+            event.preventDefault();
+            const delta = event.key === 'ArrowLeft' ? 24 : -24;
+            rememberSheet(clampSheet((sheetWidth ?? 420) + delta, page.clientWidth));
+          }}
+        />
+      ) : null}
 
       <div className="live-sheet">
       <div className="live-head">
