@@ -214,14 +214,24 @@ fieldset.field { border: 0; margin: 0; padding: 0; }
 
 .live-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .live-head h1 { margin: 0; }
-.film-skip { display: flex; gap: 8px; flex: none; margin-left: auto; }
+.film-skip {
+  display: grid;
+  grid-template-columns: 160px 1fr 160px;
+  gap: 12px;
+}
+.film-skip-pair {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
 .film-skip .btn {
-  min-width: 56px;
   padding: 8px 10px;
   font-size: 18px;
   letter-spacing: 0.04em;
   text-align: center;
 }
+.live-page.with-film .film-skip { grid-template-columns: 78px minmax(0, 1fr) 78px; }
 .scoreboard {
   display: grid;
   grid-template-columns: 160px 1fr 160px;

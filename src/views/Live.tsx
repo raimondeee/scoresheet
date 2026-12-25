@@ -552,8 +552,10 @@ export function Live() {
           </p>
           <h1>{game.opponent}</h1>
         </div>
-        {liveMode ? null : (
-          <div className="film-skip">
+      </div>
+      {liveMode ? null : (
+        <div className="film-skip">
+          <div className="film-skip-pair">
             <button type="button" className="btn btn-ghost" aria-label="Back 10 seconds" onClick={() => nudgeFilm(-10)}>
               -10
             </button>
@@ -561,8 +563,8 @@ export function Live() {
               +10
             </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
       <section className="scoreboard">
         <div className="score-side us">
           <span>Us</span>
