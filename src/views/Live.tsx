@@ -554,11 +554,11 @@ export function Live() {
         </div>
         {liveMode ? null : (
           <div className="film-skip">
-            <button type="button" className="btn btn-ghost" onClick={() => nudgeFilm(-10)}>
-              Back 10s
+            <button type="button" className="btn btn-ghost" aria-label="Back 10 seconds" onClick={() => nudgeFilm(-10)}>
+              -10
             </button>
-            <button type="button" className="btn btn-ghost" onClick={() => nudgeFilm(10)}>
-              Forward 10s
+            <button type="button" className="btn btn-ghost" aria-label="Forward 10 seconds" onClick={() => nudgeFilm(10)}>
+              +10
             </button>
           </div>
         )}

@@ -214,8 +214,14 @@ fieldset.field { border: 0; margin: 0; padding: 0; }
 
 .live-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .live-head h1 { margin: 0; }
-.film-skip { display: flex; gap: 8px; flex: none; }
-.film-skip .btn { padding: 8px 10px; font-size: 16px; letter-spacing: 0.04em; text-transform: uppercase; }
+.film-skip { display: flex; gap: 8px; flex: none; margin-left: auto; }
+.film-skip .btn {
+  min-width: 56px;
+  padding: 8px 10px;
+  font-size: 18px;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
 .scoreboard {
   display: grid;
   grid-template-columns: 160px 1fr 160px;
