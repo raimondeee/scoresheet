@@ -828,7 +828,7 @@ export function Live() {
       </div>
 
       {wizard?.type === 'shot' ? (
-        <Modal title="Our shot" subtitle="Clock keeps running." onClose={close}>
+        <Modal title="Our shot" subtitle="Clock keeps running." onClose={close} dock={showFilm && !liveMode}>
           <PlayerGrid players={skaters} onPick={(playerId) => { syncFilm(); app.ourShot(game.id, playerId, videoNow()); close(); }} />
         </Modal>
       ) : null}
@@ -842,6 +842,7 @@ export function Live() {
           strength={sit.ourStrength}
           expected={sit.man.our}
           inBox={inBox}
+          dock={showFilm && !liveMode}
           onChange={(draft) => setWizard({ type: 'goal', draft })}
           onClose={close}
           onSave={(draft) => {
@@ -872,6 +873,7 @@ export function Live() {
           expected={sit.man.our}
           inBox={inBox}
           goalieName={goalieLabel(roster, game.goalieId)}
+          dock={showFilm && !liveMode}
           onChange={(draft) => setWizard({ type: 'opp-goal', draft })}
           onClose={close}
           onSave={(draft) => {
@@ -886,6 +888,7 @@ export function Live() {
           game={game}
           players={wizard.draft.side === 'us' ? dressed : []}
           draft={wizard.draft}
+          dock={showFilm && !liveMode}
           onChange={(draft) => setWizard({ type: 'penalty', draft })}
           onClose={close}
           onSave={(draft) => {
@@ -917,6 +920,7 @@ export function Live() {
           players={wizard.side === 'us' ? dressed : []}
           side={wizard.side}
           draft={wizard.draft}
+          dock={showFilm && !liveMode}
           onChange={(draft) => setWizard({ type: 'penalty-edit', penaltyId: wizard.penaltyId, side: wizard.side, draft })}
           onClose={close}
           onSave={(draft) => {
@@ -1074,6 +1078,7 @@ function GoalWindows({
   strength,
   expected,
   inBox,
+  dock,
   onChange,
   onClose,
   onSave,
@@ -1085,6 +1090,7 @@ function GoalWindows({
   strength: Strength;
   expected: number;
   inBox: Set<string>;
+  dock: boolean;
   onChange: (draft: GoalDraft) => void;
   onClose: () => void;
   onSave: (draft: GoalDraft) => void;
@@ -1104,7 +1110,7 @@ function GoalWindows({
   }
 
   return (
-    <Modal title={title} subtitle={`${strengthLabelText(strength)} · clock stays paused.`} onClose={onClose} wide>
+    <Modal title={title} subtitle={`${strengthLabelText(strength)} · clock stays paused.`} onClose={onClose} wide dock={dock}>
       {draft.step === 'scorer' ? (
         <>
           <label className="check">
@@ -1194,6 +1200,7 @@ function OppGoalWindows({
   expected,
   inBox,
   goalieName,
+  dock,
   onChange,
   onClose,
   onSave,
@@ -1206,6 +1213,7 @@ function OppGoalWindows({
   expected: number;
   inBox: Set<string>;
   goalieName: string;
+  dock: boolean;
   onChange: (draft: OppGoalDraft) => void;
   onClose: () => void;
   onSave: (draft: OppGoalDraft) => void;
@@ -1217,6 +1225,7 @@ function OppGoalWindows({
       subtitle="Clock stays paused."
       onClose={onClose}
       wide
+      dock={dock}
     >
       {draft.step === 'info' ? (
         <>
@@ -1274,6 +1283,7 @@ function PenaltyWindow({
   game,
   players,
   draft,
+  dock,
   onChange,
   onClose,
   onSave,
@@ -1281,6 +1291,7 @@ function PenaltyWindow({
   game: Game;
   players: Player[];
   draft: PenaltyDraft;
+  dock: boolean;
   onChange: (draft: PenaltyDraft) => void;
   onClose: () => void;
   onSave: (draft: PenaltyDraft) => void;
@@ -1289,7 +1300,7 @@ function PenaltyWindow({
   const needsPlayer = draft.side === 'us' && draft.mode === 'box' && !draft.bench && !draft.playerId;
   const needsShooter = draft.side === 'us' && draft.mode === 'shot' && !draft.playerId;
   return (
-    <Modal title={draft.side === 'us' ? 'Our penalty' : 'Opponent penalty'} subtitle="Clock stays paused." onClose={onClose} wide>
+    <Modal title={draft.side === 'us' ? 'Our penalty' : 'Opponent penalty'} subtitle="Clock stays paused." onClose={onClose} wide dock={dock}>
       <div className="choice-row">
         <button type="button" className={draft.mode === 'box' ? 'choice on' : 'choice'} onClick={() => onChange({ ...draft, mode: 'box' })}>
           Penalty box
@@ -1410,6 +1421,7 @@ function PenaltyEditWindow({
   players,
   side,
   draft,
+  dock,
   onChange,
   onClose,
   onSave,
@@ -1419,6 +1431,7 @@ function PenaltyEditWindow({
   players: Player[];
   side: 'us' | 'opp';
   draft: PenaltyEditDraft;
+  dock: boolean;
   onChange: (draft: PenaltyEditDraft) => void;
   onClose: () => void;
   onSave: (draft: PenaltyEditDraft) => void;
@@ -1427,7 +1440,7 @@ function PenaltyEditWindow({
   const lengths = game.penaltyLengthsMs;
   const needsPlayer = side === 'us' && !draft.bench && !draft.playerId;
   return (
-    <Modal title="Edit penalty" subtitle="The clock keeps running." onClose={onClose} wide>
+    <Modal title="Edit penalty" subtitle="The clock keeps running." onClose={onClose} wide dock={dock}>
       {side === 'us' ? (
         <>
           <div className="choice-row">
