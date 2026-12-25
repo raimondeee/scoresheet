@@ -56,7 +56,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   border-bottom: 0;
   border-top: 1px solid var(--line);
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
+  padding: 6px 16px;
   z-index: 5;
 }
 .tone-paused .topbar,
@@ -96,16 +97,16 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 }
 .save-chip.saved { color: #b9f6cb; border-color: #1f6b3d; }
 .tone-paused .save-chip { color: #e9fff1; border-color: #8ee2ad; }
-.main { width: min(1120px, calc(100% - 28px)); margin: 0 auto; padding: 22px 0 108px; flex: 1; }
+.main { width: min(1120px, calc(100% - 28px)); margin: 0 auto; padding: 22px 0 64px; flex: 1; }
 .nav-btn {
   appearance: none;
   border: 0;
   background: transparent;
   color: var(--muted);
   border-radius: 999px;
-  padding: 10px 14px;
+  padding: 4px 10px;
   font-family: "Barlow Condensed", "Avenir Next Condensed", sans-serif;
-  font-size: 18px;
+  font-size: 12px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -422,7 +423,7 @@ fieldset.field { border: 0; margin: 0; padding: 0; }
   width: calc(100% - 16px);
   max-width: none;
   min-height: 0;
-  padding: 10px 0 74px;
+  padding: 10px 0 42px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -752,7 +753,7 @@ table.stats th { color: var(--muted); font-size: 12px; letter-spacing: 0.08em; t
     height: auto;
     overflow: visible;
     display: block;
-    padding: 22px 0 108px;
+    padding: 22px 0 64px;
   }
   .live-page.with-film { display: flex; flex-direction: column; height: auto; }
   .live-page.with-film .live-sheet { display: contents; overflow: visible; }

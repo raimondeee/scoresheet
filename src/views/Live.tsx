@@ -5,6 +5,7 @@ import { TimeNumber } from '../components/TimeNumber.tsx';
 import { EventEditModal } from '../components/EventEdit.tsx';
 import { FilmPlayer, type FilmPlayerHandle } from '../components/FilmPlayer.tsx';
 import { Modal } from '../components/Modal.tsx';
+import { useFilmBar } from '../components/Shell.tsx';
 import { PlayerGrid } from '../components/PlayerGrid.tsx';
 import {
   INFRACTIONS,
@@ -187,12 +188,12 @@ function savedSheetWidth() {
 
 export function Live() {
   const app = useApp();
+  const { setFilmBar } = useFilmBar();
   const game = app.state.games.find((item) => item.id === app.gameId && item.status === 'live');
   const [wizard, setWizard] = useState<Wizard | null>(null);
   const [tick, setTick] = useState(0);
   const [videoText, setVideoText] = useState('');
   const [showFilm, setShowFilm] = useState(false);
-  const [link, setLink] = useState('');
   const [tap, setTap] = useState<string | null>(null);
   const [filmPauseAt, setFilmPauseAt] = useState<number | null>(null);
   const [returnId, setReturnId] = useState<string | null>(null);
@@ -209,10 +210,28 @@ export function Live() {
   const expireLock = useRef(false);
   const tapTimer = useRef<number | null>(null);
   const promptedPeriod = useRef<number | null>(null);
+  const toggleFilmRef = useRef(() => {});
+  toggleFilmRef.current = () => {
+    if (!game || game.scoring === 'live') return;
+    if (showFilm) {
+      const time = playerRef.current?.time();
+      if (time != null && game.clock.running) app.followFilm(game.id, time);
+      if (game.clock.filmAnchorSeconds != null) app.releaseFilm(game.id);
+    }
+    setShowFilm((on) => !on);
+  };
+
+  useEffect(() => {
+    if (!game || game.scoring === 'live') {
+      setFilmBar(null);
+      return;
+    }
+    setFilmBar({ showing: showFilm, toggle: () => toggleFilmRef.current() });
+    return () => setFilmBar(null);
+  }, [game?.id, game?.scoring, showFilm, setFilmBar]);
 
   useEffect(() => {
     setVideoText(game?.videoSeconds == null ? '' : formatVideo(game.videoSeconds));
-    setLink(game?.youtubeUrl ?? '');
     setShowFilm(false);
     setWizard(null);
     setFilmPauseAt(null);
@@ -482,62 +501,27 @@ export function Live() {
       className={`page live-page${showFilm ? ' with-film' : ''}`}
       style={showFilm && sheetWidth != null ? ({ '--sheet-width': `${sheetWidth}px` } as CSSProperties) : undefined}
     >
-      {liveMode ? null : <section className={showFilm ? 'film-stage' : 'card film-dock'}>
-        <div className="spread">
-          <h2>Film</h2>
-          <button
-            type="button"
-            className={showFilm ? 'btn btn-green' : 'btn btn-ghost'}
-            onClick={() => {
-              if (showFilm) {
+      {liveMode || !showFilm ? null : (
+        <section className="film-stage">
+          {filmId ? (
+            <FilmPlayer
+              key={filmId}
+              ref={playerRef}
+              videoId={filmId}
+              start={game.videoSeconds ?? 0}
+              onPause={() => {
+                if (game.clock.filmSeeking) return;
+                rememberFilmPause();
                 const time = playerRef.current?.time();
                 if (time != null && game.clock.running) app.followFilm(game.id, time);
-                if (game.clock.filmAnchorSeconds != null) app.releaseFilm(game.id);
-              }
-              setShowFilm((on) => !on);
-            }}
-          >
-            {showFilm ? 'Hide film' : 'Play film here'}
-          </button>
-        </div>
-        {showFilm ? (
-          <>
-            <div className="film-link-row">
-              <input
-                value={link}
-                aria-label="YouTube link"
-                placeholder="https://www.youtube.com/watch?v=…"
-                onChange={(event) => setLink(event.target.value)}
-              />
-              <button type="button" className="btn btn-ghost" onClick={() => app.editYoutube(game.id, link)}>
-                Save link
-              </button>
-            </div>
-            {filmId ? (
-              <>
-                <FilmPlayer
-                  key={filmId}
-                  ref={playerRef}
-                  videoId={filmId}
-                  start={game.videoSeconds ?? 0}
-                  onPause={() => {
-                    if (game.clock.filmSeeking) return;
-                    rememberFilmPause();
-                    const time = playerRef.current?.time();
-                    if (time != null && game.clock.running) app.followFilm(game.id, time);
-                    if (game.clock.running) app.pause(game.id);
-                  }}
-                />
-                <p className="muted">Pausing the film stops the clock. Start clock plays it.</p>
-              </>
-            ) : (
-              <p className="muted">Save a YouTube link and the film plays here.</p>
-            )}
-          </>
-        ) : (
-          <p className="muted">Watch the uploaded film on this page. Each tag saves the moment you tap it.</p>
-        )}
-      </section>}
+                if (game.clock.running) app.pause(game.id);
+              }}
+            />
+          ) : (
+            <p className="muted">Add a YouTube link when creating the game to play the film here.</p>
+          )}
+        </section>
+      )}
 
       {showFilm ? (
         <div

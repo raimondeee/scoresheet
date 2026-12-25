@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { View } from '../types.ts';
 
 const NAV: Array<{ id: View; label: string }> = [
@@ -10,11 +10,29 @@ const NAV: Array<{ id: View; label: string }> = [
   { id: 'roster', label: 'Roster' },
 ];
 
+type FilmBar = { showing: boolean; toggle: () => void };
+
+const FilmBarContext = createContext<{
+  filmBar: FilmBar | null;
+  setFilmBar: (bar: FilmBar | null) => void;
+} | null>(null);
+
+export function FilmBarProvider({ children }: { children: ReactNode }) {
+  const [filmBar, setFilmBar] = useState<FilmBar | null>(null);
+  const value = useMemo(() => ({ filmBar, setFilmBar }), [filmBar]);
+  return <FilmBarContext.Provider value={value}>{children}</FilmBarContext.Provider>;
+}
+
+export function useFilmBar() {
+  const value = useContext(FilmBarContext);
+  if (!value) throw new Error('Film bar is missing');
+  return value;
+}
+
 export function Shell({
   tone,
   view,
   teamName,
-  saveStatus,
   hasLive,
   onNav,
   children,
@@ -22,13 +40,11 @@ export function Shell({
   tone: 'running' | 'paused' | 'neutral';
   view: View;
   teamName: string;
-  saveStatus: 'saving' | 'saved' | 'local';
   hasLive: boolean;
   onNav: (view: View) => void;
   children: ReactNode;
 }) {
-  const saveLabel =
-    saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'Saved to scorekeeper.json' : 'Saved in this browser';
+  const { filmBar } = useFilmBar();
   return (
     <div className={`app tone-${tone}`}>
       <header className="topbar">
@@ -39,7 +55,11 @@ export function Shell({
             <small>{teamName}</small>
           </div>
         </div>
-        <span className={`save-chip ${saveStatus}`}>{saveLabel}</span>
+        {filmBar ? (
+          <button type="button" className={filmBar.showing ? 'btn btn-green' : 'btn btn-ghost'} onClick={filmBar.toggle}>
+            {filmBar.showing ? 'Hide film' : 'Play film'}
+          </button>
+        ) : null}
       </header>
       <main className="main">{children}</main>
       <nav className="nav">

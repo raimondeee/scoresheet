@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Shell } from './components/Shell.tsx';
+import { FilmBarProvider, Shell } from './components/Shell.tsx';
 import { StoreProvider, useApp } from './store.tsx';
 import { Film } from './views/Film.tsx';
 import { GameDetail, Games } from './views/Games.tsx';
@@ -42,23 +42,24 @@ function Root() {
   };
 
   return (
-    <Shell
-      tone={tone}
-      view={app.view === 'setup' ? 'home' : app.view === 'game' ? 'games' : app.view}
-      teamName={app.state.teamName}
-      saveStatus={app.saveStatus}
-      hasLive={app.state.games.some((item) => item.status === 'live')}
-      onNav={go}
-    >
-      {app.view === 'home' ? <Home /> : null}
-      {app.view === 'setup' ? <Setup /> : null}
-      {app.view === 'live' ? <Live /> : null}
-      {app.view === 'roster' ? <Roster /> : null}
-      {app.view === 'games' ? <Games /> : null}
-      {app.view === 'game' ? <GameDetail /> : null}
-      {app.view === 'stats' ? <Stats /> : null}
-      {app.view === 'film' ? <Film /> : null}
-    </Shell>
+    <FilmBarProvider>
+      <Shell
+        tone={tone}
+        view={app.view === 'setup' ? 'home' : app.view === 'game' ? 'games' : app.view}
+        teamName={app.state.teamName}
+        hasLive={app.state.games.some((item) => item.status === 'live')}
+        onNav={go}
+      >
+        {app.view === 'home' ? <Home /> : null}
+        {app.view === 'setup' ? <Setup /> : null}
+        {app.view === 'live' ? <Live /> : null}
+        {app.view === 'roster' ? <Roster /> : null}
+        {app.view === 'games' ? <Games /> : null}
+        {app.view === 'game' ? <GameDetail /> : null}
+        {app.view === 'stats' ? <Stats /> : null}
+        {app.view === 'film' ? <Film /> : null}
+      </Shell>
+    </FilmBarProvider>
   );
 }
 
